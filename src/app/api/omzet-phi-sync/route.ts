@@ -26,6 +26,10 @@ import { parseEdiText } from "@/lib/parseEdiText"
 // atau diam-diam selalu balikin data HARI INI apapun V06-nya. Cek manual
 // dulu di halaman: kalau angka tiap bulan keliatan SAMA PERSIS (flat),
 // berarti V06 historis nggak kepake beneran.
+// "Tarik Histori" backfill ~23 bulan sekuensial (Jan tahun lalu s/d bulan
+// ini) kalau dari 2 tahun — bisa lebih lama dari default timeout Vercel.
+export const maxDuration = 300
+
 const FICOM_BASE = "https://ficom-phi.mayora.co.id/web/phi"
 const EDI_ID = "EDI200001"
 const SD_CODE_TOP = "WF7001" // sama kode yang dipakai ficom-edi-sync.ts
@@ -160,19 +164,31 @@ async function runSync(backfill: boolean) {
     const sdToken = await ficomLogin(sdCred.user_login, sdCred.password)
 
     // backfill=false (tombol "Sync Hari Ini") → cuma bulan berjalan.
-    // backfill=true (tombol "Tarik Histori") → Januari s/d bulan ini,
-    // SEKUENSIAL (bukan Promise.all — pelajaran dari Compare MPP, ekstrak
-    // paralel pakai token sama bikin HTTP 409 di server Ficom).
-    const months = backfill
-      ? Array.from({ length: curMonth }, (_, i) => i + 1)
-      : [curMonth]
+    // backfill=true (tombol "Tarik Histori") → Januari TAHUN LALU s/d
+    // bulan ini (BUKAN cuma Januari tahun berjalan lagi — sebelumnya nggak
+    // pernah narik tahun lalu sama sekali, bikin "Ringkasan Tahunan" di
+    // halaman selalu kebaca omset tahun lalu = 0/kosong, growth YoY jadi
+    // keliatan "0.0%" yang menyesatkan padahal cuma karena datanya nggak
+    // ada, bukan beneran nol — dilaporin user). SEKUENSIAL (bukan
+    // Promise.all — pelajaran dari Compare MPP, ekstrak paralel pakai
+    // token sama bikin HTTP 409 di server Ficom). BELUM TERVALIDASI apakah
+    // trik V06 cutoff ini akurat buat histori SEJAUH tahun lalu (cuma
+    // pernah dicek buat histori dalam tahun berjalan) — kalau angka tahun
+    // lalu kelihatan flat/aneh dibanding ekspektasi, trik ini kemungkinan
+    // nggak capture histori seakurat itu.
+    const monthsToSync: { year: number; month: number }[] = backfill
+      ? [
+          ...Array.from({ length: 12 }, (_, i) => ({ year: curYear - 1, month: i + 1 })),
+          ...Array.from({ length: curMonth }, (_, i) => ({ year: curYear, month: i + 1 })),
+        ]
+      : [{ year: curYear, month: curMonth }]
 
     const results: { periodMonth: string; rows: number }[] = []
-    for (const m of months) {
-      const isCurrentMonth = m === curMonth
-      const cutoff = isCurrentMonth ? now : endOfMonth(curYear, m)
+    for (const { year, month: m } of monthsToSync) {
+      const isCurrentMonth = year === curYear && m === curMonth
+      const cutoff = isCurrentMonth ? now : endOfMonth(year, m)
       const maksDate = toMaksDate(cutoff)
-      const periodMonth = `${curYear}-${String(m).padStart(2, "0")}`
+      const periodMonth = `${year}-${String(m).padStart(2, "0")}`
 
       const text = await fetchOmzet(token, tpl, maksDate)
       const parsed = parseEdiText(text)
