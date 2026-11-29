@@ -2,11 +2,18 @@
 // PATH: src/app/dashboard/omzet-phi/page.tsx
 
 import { useEffect, useState } from "react"
+import dynamic from "next/dynamic"
 import {
   ComposedChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell,
 } from "recharts"
 import { supabase } from "@/lib/supabase"
+import { ZONE_LABELS, type ZoneStat } from "@/components/charts/PhilippinesMap3D"
+
+// WebGL (react-three-fiber) nggak bisa di-render di server — WAJIB
+// dynamic import ssr:false, kalau nggak Next.js bakal error pas build
+// ("window is not defined" dkk).
+const PhilippinesMap3D = dynamic(() => import("@/components/charts/PhilippinesMap3D"), { ssr: false, loading: () => <div style={{ height: 420, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text3)", fontSize: 12, background: "var(--surface2)", borderRadius: 12 }}>Memuat peta 3D...</div> })
 
 interface SnapshotRow {
   id: string
@@ -175,6 +182,7 @@ export default function OmzetPhiPage() {
   // nggak butuh state/upload terpisah lagi. Lihat derivasi "yearly*" di
   // bawah render.
   const [selectedYearlyYear, setSelectedYearlyYear] = useState<number | null>(null)
+  const [selectedMapZone, setSelectedMapZone] = useState<string | null>(null)
 
   useEffect(() => { loadData() }, [])
 
@@ -389,6 +397,15 @@ export default function OmzetPhiPage() {
       .sort((a, b) => b.current - a.current)
   })()
   const yearlyWilayahPieData = yearlyWilayahBreakdown.map((w, i) => ({ name: w.wilayah, value: w.current, color: YEARLY_WILAYAH_COLORS[i % YEARLY_WILAYAH_COLORS.length] }))
+
+  // Buat peta 3D — cuma 5 zona geografis (GMA/NOL/SOL/VIS/MIN) yang
+  // punya bentuk di peta, "Lainnya" (ADP nggak ke-mapping) dibuang di sini
+  // (tetap ada di pie/list wilayah di atas).
+  const yearlyZoneStats: Record<string, ZoneStat> = {}
+  for (const w of yearlyWilayahBreakdown) {
+    if (w.wilayah in ZONE_LABELS) yearlyZoneStats[w.wilayah] = { current: w.current, prev: w.prev, growth: w.growth, achievement: w.achievement }
+  }
+  const selectedZoneAdp = selectedMapZone ? yearlyAllAdp.filter(r => masterMap.get(r.distributorId) === selectedMapZone) : []
 
   function handleYearlyExport() {
     if (!activeYearlyYear) return
@@ -809,6 +826,47 @@ export default function OmzetPhiPage() {
           </div>
         )}
       </div>
+
+      {/* ── Peta 3D Filipina per zona — diminta user, ditaruh paling
+          bawah. Cuma render kalau ada data tahunan (butuh yearlyZoneStats
+          buat tinggi/warna tiap zona). ── */}
+      {activeYearlyYear && Object.keys(yearlyZoneStats).length > 0 && (
+        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+          <div>
+            <h3 style={{ fontSize: 13, fontWeight: 800, color: "var(--text)" }}>🗺️ Peta Omset per Wilayah — {activeYearlyYear}</h3>
+            <p style={{ fontSize: 10, color: "var(--text3)" }}>Tinggi &amp; warna tiap zona ngikutin besar omset-nya — arahkan kursor buat lihat angka, klik buat lihat daftar ADP di wilayah itu.</p>
+          </div>
+          <PhilippinesMap3D zoneStats={yearlyZoneStats} selectedZone={selectedMapZone} onSelectZone={setSelectedMapZone} />
+
+          {selectedMapZone && (
+            <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "12px 14px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{ZONE_LABELS[selectedMapZone]} ({selectedMapZone})</div>
+                <button onClick={() => setSelectedMapZone(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text3)", fontSize: 11 }}>Tutup ×</button>
+              </div>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 11, color: "var(--text2)", marginBottom: 10 }}>
+                <span>Omset: <strong style={{ color: "var(--text)" }}>{fmtPeso(yearlyZoneStats[selectedMapZone].current)}</strong>{yearlyZoneStats[selectedMapZone].prev > 0 && <> (dari {fmtPeso(yearlyZoneStats[selectedMapZone].prev)})</>}</span>
+                {yearlyZoneStats[selectedMapZone].achievement != null && <span>Achievement: <strong style={{ color: yearlyZoneStats[selectedMapZone].achievement! >= 100 ? "#16A34A" : "#DC2626" }}>{fmtPct(yearlyZoneStats[selectedMapZone].achievement!)}</strong></span>}
+                {yearlyZoneStats[selectedMapZone].growth != null && <span>Growth: <strong style={{ color: yearlyZoneStats[selectedMapZone].growth! >= 0 ? "#16A34A" : "#DC2626" }}>{yearlyZoneStats[selectedMapZone].growth! >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(yearlyZoneStats[selectedMapZone].growth!))}</strong></span>}
+                <span>{selectedZoneAdp.length} ADP</span>
+              </div>
+              <div style={{ maxHeight: 220, overflowY: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+                  <tbody>
+                    {selectedZoneAdp.map((r, i) => (
+                      <tr key={r.distributorId} style={{ borderBottom: "1px solid var(--border)" }}>
+                        <td style={{ padding: "4px 8px", color: "var(--text3)", width: 18 }}>{i + 1}</td>
+                        <td style={{ padding: "4px 8px", color: "var(--text2)" }}>{r.adpName}</td>
+                        <td style={{ padding: "4px 8px", textAlign: "right", fontWeight: 700, color: "#16A34A", whiteSpace: "nowrap" }}>{fmtPeso(r.sttCurrent)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {sourceInfoOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}
