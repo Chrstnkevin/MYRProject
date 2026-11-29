@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react"
 import {
   ComposedChart, Bar, BarChart, AreaChart, Area, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell, ReferenceLine,
+  Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell, ReferenceLine, LabelList,
 } from "recharts"
 import { supabase } from "@/lib/supabase"
 
@@ -343,10 +343,25 @@ export default function OmzetPhiPage() {
   const yearlyTop10 = [...activeYearlyRows].sort((a, b) => b.sttCurrent - a.sttCurrent).slice(0, 10)
     .map(r => ({ name: r.adpName, prev: r.sttPrev, current: r.sttCurrent }))
   // Growth leaderboard — 6 naik tertinggi + 6 turun terdalam (diverging bar).
+  // BUG sebelumnya: ambil top 6 gainer DAN top 6 decliner independen dari
+  // array yang sama — kalau ADP yang punya data growth cuma sedikit
+  // (umum banget sekarang, 2025 belum lengkap ke-backfill semua), 2
+  // slice itu TUMPANG TINDIH, ADP yang sama nongol 2x di chart (dilaporin
+  // user, kelihatan jelas di screenshot). Fix: sort SEKALI, potong dari
+  // 2 ujung yang SALING NGGAK NUMPUK (leaderboardN dibatasi supaya 2x
+  // potongannya nggak pernah lebih dari total data yang ada).
   const yearlyWithGrowth = activeYearlyRows.filter(r => r.growth != null)
-  const yearlyTopGainers = [...yearlyWithGrowth].sort((a, b) => (b.growth || 0) - (a.growth || 0)).slice(0, 6)
-  const yearlyTopDecliners = [...yearlyWithGrowth].sort((a, b) => (a.growth || 0) - (b.growth || 0)).slice(0, 6).reverse()
+  const yearlySortedByGrowth = [...yearlyWithGrowth].sort((a, b) => (a.growth || 0) - (b.growth || 0))
+  const yearlyLeaderboardN = Math.min(6, Math.floor(yearlySortedByGrowth.length / 2))
+  const yearlyTopDecliners = yearlySortedByGrowth.slice(0, yearlyLeaderboardN)
+  const yearlyTopGainers = yearlySortedByGrowth.slice(yearlySortedByGrowth.length - yearlyLeaderboardN).reverse()
   const yearlyGrowthChartData = [...yearlyTopDecliners, ...yearlyTopGainers].map(r => ({ name: r.adpName, growth: r.growth || 0 }))
+  // Backfill 2025 masih baru & belum tervalidasi — growth yang keliatan
+  // ekstrem (ratusan/ribuan %) kemungkinan besar karena data 2025-nya
+  // belum lengkap/akurat, bukan pertumbuhan beneran. Dikasih peringatan
+  // jelas, BUKAN disembunyikan, biar user nggak kejebak percaya angka
+  // yang masih meragukan.
+  const yearlyGrowthLooksUnreliable = yearlyGrowthChartData.some(d => Math.abs(d.growth) > 300) || Math.abs(yearlyGrowthNasional) > 300
   // Donut: berapa ADP sudah capai target (Ach >= 100%) vs belum.
   const yearlyAchComputed = activeYearlyRows.filter(r => r.achievement != null)
   const yearlyAchMetCount = yearlyAchComputed.filter(r => (r.achievement || 0) >= 100).length
@@ -675,7 +690,10 @@ export default function OmzetPhiPage() {
                     sejak diperluas ke 2 tahun). Dibedakan jelas dari "0%
                     growth" asli biar nggak menyesatkan (dilaporin user). */}
                 {yearlySttPrevTotal > 0 ? (
-                  <div style={{ fontSize: 11, fontWeight: 700, color: yearlyGrowthNasional >= 0 ? "#16A34A" : "#DC2626" }}>{yearlyGrowthNasional >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(yearlyGrowthNasional))} YoY</div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: yearlyGrowthNasional >= 0 ? "#16A34A" : "#DC2626", display: "flex", alignItems: "center", gap: 4 }}>
+                    {yearlyGrowthNasional >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(yearlyGrowthNasional))} YoY
+                    {yearlyGrowthLooksUnreliable && <span title={`Data ${activeYearlyYear - 1} kemungkinan belum lengkap — angka ini bisa meleset`} style={{ color: "#92400E", fontSize: 10, cursor: "help" }}>⚠️</span>}
+                  </div>
                 ) : (
                   <div style={{ fontSize: 10, color: "var(--text3)" }}>Belum ada data {activeYearlyYear - 1} — jalankan &quot;Tarik Histori dari Ficom&quot;</div>
                 )}
@@ -715,24 +733,38 @@ export default function OmzetPhiPage() {
 
             <div>
               <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 4 }}>Top 10 ADP — Omset {activeYearlyYear - 1} vs {activeYearlyYear}</div>
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={yearlyTop10} margin={{ top: 4, right: 8, left: -8, bottom: 4 }}>
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={yearlyTop10} margin={{ top: 20, right: 8, left: -8, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis dataKey="name" tick={false} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={6} />
                   <YAxis tick={{ fontSize: 9 }} tickFormatter={fmtCompact} />
                   <Tooltip formatter={(v: number, n: string) => [fmtPeso(v), n]} labelFormatter={(_, p) => p?.[0]?.payload?.name || ""} />
                   <Legend wrapperStyle={{ fontSize: 10 }} />
                   <Bar dataKey="prev" name={`Omset ${activeYearlyYear - 1}`} fill="#94A3B8" radius={[2, 2, 0, 0]} />
-                  <Bar dataKey="current" name={`Omset ${activeYearlyYear}`} fill="#16A34A" radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="current" name={`Omset ${activeYearlyYear}`} fill="#16A34A" radius={[2, 2, 0, 0]}>
+                    {/* Label angka langsung di atas bar — diminta user:
+                        jangan cuma bisa dibaca lewat hover tooltip. */}
+                    <LabelList dataKey="current" position="top" formatter={(v: number) => fmtCompact(v)} style={{ fontSize: 9, fill: "var(--text2)", fontWeight: 700 }} />
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
+              {yearlyTop10.length > 0 && (
+                <p style={{ fontSize: 11, color: "var(--text2)", marginTop: 2 }}>
+                  📌 ADP terbesar tahun {activeYearlyYear}: <strong>{yearlyTop10[0].name}</strong> ({fmtPeso(yearlyTop10[0].current)}).
+                </p>
+              )}
             </div>
 
             {yearlyGrowthChartData.length > 0 && (
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 4 }}>Growth YoY — Top Naik &amp; Turun</div>
-                <ResponsiveContainer width="100%" height={Math.max(180, yearlyGrowthChartData.length * 24)}>
-                  <BarChart data={yearlyGrowthChartData} layout="vertical" margin={{ top: 4, right: 24, left: 4, bottom: 4 }}>
+                {yearlyGrowthLooksUnreliable && (
+                  <p style={{ fontSize: 10.5, color: "#92400E", background: "#FEF3C7", borderRadius: 6, padding: "5px 8px", marginBottom: 6 }}>
+                    ⚠️ Ada angka growth yang ekstrem (ratusan/ribuan %) — kemungkinan besar karena data {activeYearlyYear - 1} hasil &quot;Tarik Histori&quot; belum lengkap/akurat utk sebagian ADP, bukan pertumbuhan beneran. Jangan dipakai buat keputusan dulu sebelum dicek manual.
+                  </p>
+                )}
+                <ResponsiveContainer width="100%" height={Math.max(180, yearlyGrowthChartData.length * 26)}>
+                  <BarChart data={yearlyGrowthChartData} layout="vertical" margin={{ top: 4, right: 40, left: 4, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
                     <XAxis type="number" tick={{ fontSize: 9 }} tickFormatter={(v: number) => `${v}%`} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 9 }} width={150} />
@@ -740,6 +772,7 @@ export default function OmzetPhiPage() {
                     <Tooltip formatter={(v: number) => [`${v.toFixed(1)}%`, "Growth"]} />
                     <Bar dataKey="growth" radius={[2, 2, 2, 2]}>
                       {yearlyGrowthChartData.map((d, i) => <Cell key={i} fill={d.growth >= 0 ? "#16A34A" : "#DC2626"} />)}
+                      <LabelList dataKey="growth" position="right" formatter={(v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`} style={{ fontSize: 9, fontWeight: 700 }} />
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
