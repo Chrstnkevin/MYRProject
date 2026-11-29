@@ -6,16 +6,23 @@ import { usePathname, useRouter } from "next/navigation"
 import {
   Home, FileText, LayoutGrid, GitBranch, ScrollText,
   X, Sparkles, LogOut, Database, ClipboardList, FolderOpen,
-  ChevronDown, ChevronRight, ImageIcon, UploadCloud, Globe,
-  BarChart3, TrendingUp, Users, Server, HardDrive, RefreshCcw,
-    Cloud, KeyRound, Radio, Pencil, BookOpen, Monitor, HeartHandshake, Activity, Ticket, GitCompare, DollarSign, RefreshCw, ShieldAlert
+  ChevronDown, ChevronRight, ImageIcon, Globe,
+  BarChart3, TrendingUp, Users, HardDrive, RefreshCcw,
+    KeyRound, Radio, Pencil, BookOpen, Monitor, HeartHandshake, Activity, Ticket, GitCompare, DollarSign, RefreshCw, ShieldAlert
 } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { featureKeyFromPath } from "@/lib/features"
 
+// "Utilisasi" (EDI Ficom dkk) DIGABUNG ke sini (diminta user) — sebelumnya
+// grup sendiri yang berdiri sejajar sama grup lain, sekarang jadi bagian
+// dari Admin aja.
 const NAV_ADMIN = [
   { icon: Users,    label: "User Management", path: "/dashboard/user-management", desc: "Verifikasi & atur akses user",      badge: "Admin", badgeColor: "#7C3AED" },
   { icon: Activity, label: "Log Aktivitas",    path: "/dashboard/activity-logs",   desc: "Siapa buka fitur apa, kapan, berapa lama", badge: "Admin", badgeColor: "#7C3AED" },
+  { icon: TrendingUp, label: "EDI Ficom",         path: "/dashboard/edi",               desc: "Hub tarik EDI Ficom Lite (per tab)", badge: "EDI",   badgeColor: "#0891B2" },
+  { icon: BarChart3,  label: "SFA Upload",        path: "/dashboard/sfa-upload",        desc: "Update data SFA",                    badge: "SFA",   badgeColor: "#E8381A" },
+  { icon: TrendingUp, label: "Ficom Upload",      path: "/dashboard/ficom-upload",      desc: "Update data Ficom",                  badge: "Ficom", badgeColor: "#FB8C00" },
+  { icon: TrendingUp, label: "Ficom Lite Upload", path: "/dashboard/ficom-lite-upload", desc: "Update data Ficom Lite",             badge: "Lite",  badgeColor: "#22C55E" },
 ]
 
 const NAV_TOP = [
@@ -26,11 +33,6 @@ const NAV_PRODUCTIVITY = [
   { icon: LayoutGrid, label: "Kanban",      path: "/dashboard/kanban",       desc: "Task board",               badge: undefined as string | undefined, badgeColor: undefined as string | undefined },
   { icon: FileText,   label: "Notulensi",   path: "/dashboard/notulensi",    desc: "Catatan rapat",            badge: undefined, badgeColor: undefined },
   { icon: BookOpen,   label: "Our System",  path: "/dashboard/our-system",   desc: "Knowledge base sistem PHI", badge: undefined, badgeColor: "#534AB7" },
-]
-
-const NAV_SUPPORT_LOKAL = [
-  { icon: Server, label: "VM DB",         path: "/dashboard/vm-db",          desc: "Disk usage monitoring",  badge: "VM",  badgeColor: "#0369A1" },
-  { icon: Cloud,  label: "OwnCloud Logs", path: "/dashboard/owncloud-admin", desc: "Log aktivitas OwnCloud", badge: "Log", badgeColor: "#0891B2" },
 ]
 
 // Urutan sesuai permintaan: Logix Tickets, Compare Target, Compare MPP,
@@ -60,13 +62,6 @@ const NAV_BACKUP_RESTORE = [
   { icon: HardDrive, label: "Backup DB PHI",  path: "/dashboard/backup-phi",  desc: "Checklist backup tim PHI", badge: "Backup",  badgeColor: "#1d4ed8" },
 ]
 
-const NAV_UTILISASI = [
-  { icon: TrendingUp, label: "EDI Ficom", path: "/dashboard/edi", desc: "Hub tarik EDI Ficom Lite (per tab)", badge: "EDI", badgeColor: "#0891B2" },
-  { icon: BarChart3,  label: "SFA Upload",        path: "/dashboard/sfa-upload",        desc: "Update data SFA",        badge: "SFA",   badgeColor: "#E8381A" },
-  { icon: TrendingUp, label: "Ficom Upload",       path: "/dashboard/ficom-upload",      desc: "Update data Ficom",      badge: "Ficom", badgeColor: "#FB8C00" },
-  { icon: TrendingUp, label: "Ficom Lite Upload",  path: "/dashboard/ficom-lite-upload", desc: "Update data Ficom Lite", badge: "Lite",  badgeColor: "#22C55E" },
-]
-
 const NAV_MASTER = [
   { icon: Users,    label: "Master Utilisasi", path: "/dashboard/master-utilisasi", desc: "Kelola MASTERDATAPHI",    badge: "Utilisasi", badgeColor: "#7C3AED" },
   { icon: Database, label: "Master Data",      path: "/dashboard/master-data",      desc: "ADP Depot & Distributor", badge: "ADP",       badgeColor: "#0369A1" },
@@ -83,13 +78,6 @@ const NAV_DOKUMEN = [
     { icon: FolderOpen,    label: "CODA",             path: "/dashboard/coda",           desc: "Monitoring Plan Pilot, ADOP & semua dokumen", ai: false },
 ]
 
-const FlagIndonesia = ({ size = 16 }: { size?: number }) => (
-  <svg width={size} height={size * 0.667} viewBox="0 0 30 20" style={{ borderRadius: "2px", display: "block" }}>
-    <rect width="30" height="10" fill="#CE1126"/>
-    <rect y="10" width="30" height="10" fill="#FFFFFF"/>
-  </svg>
-)
-
 const FlagPhilippines = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size * 0.5} viewBox="0 0 60 30" style={{ borderRadius: "2px", display: "block" }}>
     <rect width="60" height="15" fill="#0038A8"/>
@@ -100,11 +88,6 @@ const FlagPhilippines = ({ size = 16 }: { size?: number }) => (
   </svg>
 )
 
-const IconFlagID = () => (
-  <div style={{ display:"flex", alignItems:"center", justifyContent:"center" }}>
-    <FlagIndonesia size={20} />
-  </div>
-)
 const IconFlagPH = () => (
   <div style={{ display:"flex", alignItems:"center", justifyContent:"center" }}>
     <FlagPhilippines size={20} />
@@ -118,21 +101,17 @@ export default function Sidebar({ isOpen, onClose }: Props) {
   const pathname = usePathname()
 
   const isProductivityActive  = NAV_PRODUCTIVITY.some(n => pathname.startsWith(n.path))
-  const isSupportLokalActive  = NAV_SUPPORT_LOKAL.some(n => pathname.startsWith(n.path))
   const isDataTransferActive  = NAV_DATA_TRANSFER.some(n => pathname.startsWith(n.path))
   const isSupportPhiActive    = NAV_SUPPORT_PHI.some(n => pathname.startsWith(n.path)) || isDataTransferActive
   const isBackupRestoreActive = NAV_BACKUP_RESTORE.some(n => pathname.startsWith(n.path))
-  const isUtilisasiActive     = NAV_UTILISASI.some(n => pathname.startsWith(n.path))
   const isMasterActive        = NAV_MASTER.some(n => pathname.startsWith(n.path))
   const isDokumenActive       = NAV_DOKUMEN.some(n => pathname.startsWith(n.path))
   const isAdminNavActive      = NAV_ADMIN.some(n => pathname.startsWith(n.path))
 
   const [productivityOpen,  setProductivityOpen]  = useState(isProductivityActive)
-  const [supportLokalOpen,  setSupportLokalOpen]  = useState(isSupportLokalActive)
   const [supportPhiOpen,    setSupportPhiOpen]    = useState(isSupportPhiActive)
   const [dataTransferOpen,  setDataTransferOpen]  = useState(isDataTransferActive)
   const [backupRestoreOpen, setBackupRestoreOpen] = useState(isBackupRestoreActive)
-  const [utilisasiOpen,     setUtilisasiOpen]     = useState(isUtilisasiActive)
   const [masterOpen,        setMasterOpen]        = useState(isMasterActive)
   const [dokumenOpen,       setDokumenOpen]       = useState(isDokumenActive)
   const [adminNavOpen,      setAdminNavOpen]      = useState(isAdminNavActive)
@@ -340,22 +319,6 @@ export default function Sidebar({ isOpen, onClose }: Props) {
             </NestedContainer>
           </div>
 
-          {/* ── Support Lokal ── */}
-          <div style={{ marginTop: "4px" }}>
-            <GroupHeader
-              icon={IconFlagID}
-              label="Support Lokal"
-              desc="VM DB & OwnCloud"
-              isActive={isSupportLokalActive}
-              isOpen={supportLokalOpen}
-              onToggle={() => setSupportLokalOpen(v => !v)}
-              accentColor="#0369A1"
-            />
-            <NestedContainer open={supportLokalOpen} lineColor="rgba(3,105,161,0.3)">
-              {NAV_SUPPORT_LOKAL.filter(item => canAccess(item.path)).map(item => <NestedBtn key={item.path} {...item} />)}
-            </NestedContainer>
-          </div>
-
           {/* ── Support PHI ── */}
           <div style={{ marginTop: "4px" }}>
             <GroupHeader
@@ -418,22 +381,6 @@ export default function Sidebar({ isOpen, onClose }: Props) {
             />
             <NestedContainer open={backupRestoreOpen} lineColor="rgba(109,40,217,0.3)">
               {NAV_BACKUP_RESTORE.filter(item => canAccess(item.path)).map(item => <NestedBtn key={item.path} {...item} />)}
-            </NestedContainer>
-          </div>
-
-          {/* ── Data Utilisasi ── */}
-          <div style={{ marginTop: "4px" }}>
-            <GroupHeader
-              icon={UploadCloud}
-              label="Data Utilisasi"
-              desc="SFA & Ficom upload"
-              isActive={isUtilisasiActive}
-              isOpen={utilisasiOpen}
-              onToggle={() => setUtilisasiOpen(v => !v)}
-              accentColor="#1E88E5"
-            />
-            <NestedContainer open={utilisasiOpen} lineColor="rgba(30,136,229,0.3)">
-              {NAV_UTILISASI.filter(item => canAccess(item.path)).map(item => <NestedBtn key={item.path} {...item} />)}
             </NestedContainer>
           </div>
 
