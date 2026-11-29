@@ -62,6 +62,21 @@ function toCSV(headers: string[], rows: (string | number)[][]): string {
   const lines = [headers.map(esc).join(","), ...rows.map(r => r.map(esc).join(","))]
   return "﻿" + lines.join("\n")
 }
+// Gauge radial kecil buat % Achievement — ganti angka polos (diminta
+// user: kurangi tulisan, perbanyak chart). Ring terisi penuh pas 100%+.
+function Gauge({ pct, color, size = 52 }: { pct: number; color: string; size?: number }) {
+  const r = (size - 8) / 2
+  const c = 2 * Math.PI * r
+  const frac = Math.max(0, Math.min(pct / 100, 1))
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ flexShrink: 0 }}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface2)" strokeWidth={6} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={6} strokeDasharray={c} strokeDashoffset={c * (1 - frac)} strokeLinecap="round" transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: "stroke-dashoffset 0.5s ease" }} />
+      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" fontSize={size * 0.24} fontWeight={800} fill={color}>{Math.round(pct)}%</text>
+    </svg>
+  )
+}
+
 function downloadCSV(filename: string, csv: string) {
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
   const url = URL.createObjectURL(blob)
@@ -184,7 +199,6 @@ export default function OmzetPhiPage() {
   const pctAchievement = totalTargetActive > 0 ? (totalOmsetActive / totalTargetActive) * 100 : 0
   const ficomRef = activePeriod ? (ficomLiteRefs.find(f => f.period_month === activePeriod) || null) : null
   const selisihOmsetFicomLite = ficomRef ? totalOmsetActive - ficomRef.value : null
-  const selisihTargetFicomLite = ficomRef ? totalTargetActive - ficomRef.target : null
 
   // Pareto nasional (ADP di-sort desc by omset) + garis kumulatif % —
   // dihitung dari periode yang lagi dipilih (dropdown), bukan rata-rata.
@@ -327,10 +341,6 @@ export default function OmzetPhiPage() {
         </div>
       )}
 
-      <div style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 8, padding: "10px 14px", fontSize: 11, color: "#92400E" }}>
-        ⚠️ Data bulan lampau (hasil &quot;Tarik Histori&quot;) didapat dengan trik set tanggal cutoff ke akhir bulan tsb — <strong>belum tervalidasi</strong> apakah Ficom beneran menghitung ulang berdasarkan tanggal itu. Kalau di grafik tren bulanan angkanya terlihat flat/sama persis tiap bulan, kemungkinan histori ini tidak akurat — cek manual dulu.
-      </div>
-
       {!activePeriod && !loading && (
         <div style={{ textAlign: "center", padding: "48px", background: "var(--surface)", borderRadius: 16, border: "1.5px solid var(--border)" }}>
           <div style={{ fontSize: 40, marginBottom: 10 }}>💰</div>
@@ -341,53 +351,70 @@ export default function OmzetPhiPage() {
 
       {activePeriod && (
         <>
-          {/* KPI row */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 8 }}>
-            {[
-              { label: "Total Omset (EDI)", value: fmtPeso(totalOmsetActive), color: "#16A34A", icon: "💰" },
-              { label: "Total Target (EDI)", value: fmtPeso(totalTargetActive), color: "#1E3A5F", icon: "🎯" },
-              { label: "% Achievement", value: fmtPct(pctAchievement), color: pctAchievement >= 100 ? "#16A34A" : "#DC2626", icon: pctAchievement >= 100 ? "✅" : "⚠️" },
-              {
-                label: "Ficom Lite — Omset",
-                value: ficomRef ? fmtPeso(ficomRef.value) : "n/a — belum sync",
-                color: "#0369A1", icon: "📱",
-              },
-              {
-                label: "Ficom Lite — Target",
-                value: ficomRef ? fmtPeso(ficomRef.target) : "n/a — belum sync",
-                color: "#0369A1", icon: "📱",
-              },
-              {
-                label: "Selisih Omset (EDI − Ficom Lite)",
-                value: ficomRef ? fmtPeso(selisihOmsetFicomLite || 0) : "n/a",
-                color: selisihOmsetFicomLite != null && Math.abs(selisihOmsetFicomLite) < 1 ? "#16A34A" : "#DC2626",
-                icon: "⚖️",
-              },
-            ].map((c, i) => (
-              <div key={i} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
-                <div style={{ height: 2, background: c.color }} />
-                <div style={{ padding: "10px 12px" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-                    <span style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, lineHeight: 1.3 }}>{c.label}</span>
-                    <span style={{ fontSize: 14 }}>{c.icon}</span>
-                  </div>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: c.color, letterSpacing: "-0.02em" }}>{c.value}</div>
-                </div>
+          {/* KPI row — diringkas jadi 4 kartu (dari 6), Achievement pakai
+              gauge radial (bukan angka polos), perbandingan Ficom Lite
+              digabung 1 kartu pakai mini bar chart + delta — paragraf
+              penjelasan panjang (V06 histori, EDI vs Ficom Lite) DIPINDAH
+              ke modal info (ⓘ di judul), cuma nyisain badge kecil kalau
+              relevan (diminta user: kurangi tulisan). */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
+            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
+              <div style={{ height: 2, background: "#16A34A" }} />
+              <div style={{ padding: "10px 12px" }}>
+                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>💰 Total Omset (EDI)</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "#16A34A", letterSpacing: "-0.02em" }}>{fmtPeso(totalOmsetActive)}</div>
               </div>
-            ))}
+            </div>
+            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
+              <div style={{ height: 2, background: "#1E3A5F" }} />
+              <div style={{ padding: "10px 12px" }}>
+                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>🎯 Total Target (EDI)</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "#1E3A5F", letterSpacing: "-0.02em" }}>{fmtPeso(totalTargetActive)}</div>
+              </div>
+            </div>
+            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden", display: "flex", alignItems: "center", gap: 10, padding: "8px 12px" }}>
+              <Gauge pct={pctAchievement} color={pctAchievement >= 100 ? "#16A34A" : "#DC2626"} />
+              <div>
+                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600 }}>% Achievement</div>
+                <div style={{ fontSize: 10, color: pctAchievement >= 100 ? "#16A34A" : "#DC2626", fontWeight: 700 }}>{pctAchievement >= 100 ? "Target tercapai" : "Di bawah target"}</div>
+              </div>
+            </div>
+            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                <span style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600 }}>📱 EDI vs Ficom Lite</span>
+                <button onClick={() => setSourceInfoOpen(true)} title="Kenapa beda?"
+                  style={{ width: 14, height: 14, borderRadius: "50%", border: "1px solid var(--border)", background: "var(--surface2)", color: "var(--text3)", fontSize: 9, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, fontFamily: "inherit" }}>i</button>
+              </div>
+              {ficomRef ? (() => {
+                const max = Math.max(totalOmsetActive, ficomRef.value, 1)
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ width: 28, fontSize: 9, color: "var(--text3)" }}>EDI</span>
+                      <div style={{ flex: 1, height: 8, borderRadius: 4, background: "var(--surface2)" }}>
+                        <div style={{ width: `${(totalOmsetActive / max) * 100}%`, height: "100%", borderRadius: 4, background: "#16A34A" }} />
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ width: 28, fontSize: 9, color: "var(--text3)" }}>Lite</span>
+                      <div style={{ flex: 1, height: 8, borderRadius: 4, background: "var(--surface2)" }}>
+                        <div style={{ width: `${(ficomRef.value / max) * 100}%`, height: "100%", borderRadius: 4, background: "#0369A1" }} />
+                      </div>
+                    </div>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: selisihOmsetFicomLite != null && Math.abs(selisihOmsetFicomLite) < 1 ? "#16A34A" : "#DC2626" }}>
+                      Selisih {fmtPeso(selisihOmsetFicomLite || 0)}
+                    </div>
+                  </div>
+                )
+              })() : (
+                <div style={{ fontSize: 10, color: "var(--text3)" }}>n/a — belum sync</div>
+              )}
+            </div>
           </div>
 
-          <p style={{ fontSize: 11, color: "var(--text3)" }}>
-            {activeRows.length} ADP di periode {monthLabel(activePeriod)} · terakhir sync {activeRows[0] ? new Date(activeRows[0].synced_at).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-"}
-            {ficomRef && (
-              <> · selisih target {fmtPeso(selisihTargetFicomLite || 0)}</>
-            )}
+          <p style={{ fontSize: 10, color: "var(--text3)" }}>
+            {activeRows.length} ADP · periode {monthLabel(activePeriod)} · sync {activeRows[0] ? new Date(activeRows[0].synced_at).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-"}
           </p>
-          {ficomRef && (selisihOmsetFicomLite || 0) !== 0 && (
-            <div style={{ background: "#EFF6FF", border: "1px solid #BFDBFE", borderRadius: 8, padding: "10px 14px", fontSize: 11, color: "#1E3A5F" }}>
-              ℹ️ EDI (nilai_omset dari EDI200001) vs Ficom Lite (&quot;Monthly STT&quot;, komponen C12) itu <strong>dua sumber/metrik yang beda</strong> di sistem Ficom — bukan hasil hitung yang sama, jadi selisih sedikit itu wajar (mirip kasus Ficom Lite vs EDI di halaman Compare MPP). Kemungkinan penyebabnya: (1) &quot;STT&quot; mungkin definisinya nggak 100% sama dengan &quot;nilai_omset&quot; (beda kategori transaksi yang dihitung), (2) histori EDI (trik V06) masih belum tervalidasi penuh — meski sudah dicek lebih akurat dari sebelumnya. Kalau selisihnya konsisten kecil (di bawah ~5-10%) tiap bulan, wajar dianggap &quot;cocok&quot;; kalau melebar jauh di bulan tertentu, baru perlu dicurigai ada masalah data.
-            </div>
-          )}
 
           {/* Pareto chart nasional — DISEDERHANAKAN: sebelumnya ada garis merah
               "kumulatif %" di sumbu kanan, tapi user tetap bingung ngiranya
@@ -545,10 +572,13 @@ export default function OmzetPhiPage() {
                 <strong style={{ color: "var(--text)" }}>💰 Omset &amp; Target</strong> — ditarik otomatis dari <strong>Ficom</strong> (ficom-phi.mayora.co.id), laporan <code>EDI200001 &quot;EDI OMSET DASHBOARD&quot;</code>. Field <code>nilai_omset</code>/<code>target_omset</code> per ADP (distributor), per bulan.
               </div>
               <div>
-                <strong style={{ color: "var(--text)" }}>📱 Ficom Lite — Omset/Target</strong> — pembanding dari aplikasi <strong>Ficom Lite</strong> (dipakai salesman di lapangan), komponen &quot;Monthly STT&quot; (C12). Sumber ini TERPISAH dari EDI di atas — wajar ada selisih kecil (lihat catatan biru di halaman kalau selisihnya muncul).
+                <strong style={{ color: "var(--text)" }}>📱 Ficom Lite — Omset/Target</strong> — pembanding dari aplikasi <strong>Ficom Lite</strong> (dipakai salesman di lapangan), komponen &quot;Monthly STT&quot; (C12). Sumber ini TERPISAH dari EDI, bukan hasil hitung yang sama — wajar ada selisih kecil (di bawah ~5-10% masih dianggap &quot;cocok&quot;, kalau melebar jauh baru perlu dicurigai ada masalah data).
               </div>
               <div>
-                <strong style={{ color: "var(--text)" }}>🔄 Cara data ter-update</strong> — belum ada jadwal otomatis (cron), harus di-trigger manual lewat tombol &quot;Sync Hari Ini&quot; (bulan berjalan) atau &quot;Tarik Histori dari Ficom&quot; (Januari s/d bulan ini, sekuensial per bulan).
+                <strong style={{ color: "var(--text)" }}>🔄 Cara data ter-update</strong> — belum ada jadwal otomatis (cron), harus di-trigger manual lewat tombol &quot;Sync Hari Ini&quot; (bulan berjalan) atau &quot;Tarik Histori dari Ficom&quot; (Januari s/d bulan ini).
+              </div>
+              <div>
+                <strong style={{ color: "var(--text)" }}>⚠️ Soal data bulan lampau</strong> — hasil &quot;Tarik Histori&quot; didapat dari trik set tanggal cutoff ke akhir bulan itu, belum tervalidasi apakah Ficom beneran menghitung ulang berdasarkan tanggal tsb. Kalau tren bulanan di chart bawah terlihat flat/sama persis tiap bulan, cek manual dulu.
               </div>
               <div style={{ background: "var(--surface2)", borderRadius: 8, padding: "8px 10px", fontSize: 11, color: "var(--text3)" }}>
                 Data yang lagi ditampilkan: <strong>{activeRows.length} ADP</strong> untuk periode <strong>{activePeriod ? monthLabel(activePeriod) : "-"}</strong>, terakhir sync {activeRows[0] ? new Date(activeRows[0].synced_at).toLocaleString("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "-"}.
