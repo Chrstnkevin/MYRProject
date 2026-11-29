@@ -36,14 +36,33 @@ const ZONE_COLORS: Record<string, string> = {
 }
 const ZONES = ["GMA", "NOL", "SOL", "VIS", "MIN"] as const
 
+// NCR (GMA) itu beneran cuma ~620 km² di dunia nyata, dikelilingi region
+// yang puluhan ribu km² (NOL/SOL) — geografisnya BENAR gitu adanya, tapi
+// buat dashboard bisnis jadi masalah praktis: nyaris nggak kelihatan &
+// susah di-klik, padahal omzetnya belum tentu kecil. Diperbesar TAMPILAN-
+// nya aja (cartogram-style, dizoom dari titik tengahnya sendiri) — data
+// geografis aslinya (ph_provinces.json) TIDAK diubah, cuma presentasinya.
+const ZONE_DISPLAY_SCALE: Record<string, number> = { GMA: 4.5 }
+
+function centroidOf(points: [number, number][]): [number, number] {
+  let sx = 0, sy = 0
+  for (const [x, y] of points) { sx += x; sy += y }
+  return [sx / points.length, sy / points.length]
+}
+
 function buildZoneShapes(zone: string): THREE.Shape[] {
+  const scale = ZONE_DISPLAY_SCALE[zone] || 1
+  const zoneProvinces = PROVINCES.filter(p => p.zone === zone)
+  const allPoints = zoneProvinces.flatMap(p => p.polygons.flatMap(poly => poly.flatMap(ring => ring as [number, number][])))
+  const [cx, cy] = scale !== 1 ? centroidOf(allPoints) : [0, 0]
+  const adj = ([x, y]: [number, number]): [number, number] => scale === 1 ? [x, y] : [cx + (x - cx) * scale, cy + (y - cy) * scale]
+
   const shapes: THREE.Shape[] = []
-  for (const prov of PROVINCES) {
-    if (prov.zone !== zone) continue
+  for (const prov of zoneProvinces) {
     for (const polygon of prov.polygons) {
       const [outer, ...holes] = polygon
-      const shape = new THREE.Shape(outer.map(([x, y]) => new THREE.Vector2(x, y)))
-      for (const hole of holes) shape.holes.push(new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x, y))))
+      const shape = new THREE.Shape((outer as [number, number][]).map(p => { const [x, y] = adj(p); return new THREE.Vector2(x, y) }))
+      for (const hole of holes) shape.holes.push(new THREE.Path((hole as [number, number][]).map(p => { const [x, y] = adj(p); return new THREE.Vector2(x, y) })))
       shapes.push(shape)
     }
   }
