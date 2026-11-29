@@ -352,7 +352,6 @@ export default function OmzetPhiPage() {
       omset: r.nilai_omset || 0,
     }))
   })()
-  const top10Nasional = paretoData.slice(0, 10)
   // Insight Pareto versi kalimat (bukan grafik) — jumlah ADP teratas yang
   // kumulatif omset-nya udah nembus 80%, ini jauh lebih gampang dipahami
   // daripada baca garis kumulatif di chart (user masih bingung itu garis
@@ -528,65 +527,44 @@ export default function OmzetPhiPage() {
 
       {activePeriod && (
         <>
-          {/* KPI row — diringkas jadi 4 kartu (dari 6), Achievement pakai
-              gauge radial (bukan angka polos), perbandingan Ficom Lite
-              digabung 1 kartu pakai mini bar chart + delta — paragraf
-              penjelasan panjang (V06 histori, EDI vs Ficom Lite) DIPINDAH
-              ke modal info (ⓘ di judul), cuma nyisain badge kecil kalau
-              relevan (diminta user: kurangi tulisan). */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
-            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
-              <div style={{ height: 2, background: "#16A34A" }} />
-              <div style={{ padding: "10px 12px" }}>
-                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>💰 Total Omset (EDI)</div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: "#16A34A", letterSpacing: "-0.02em" }}>{fmtPeso(totalOmsetActive)}</div>
-              </div>
-            </div>
-            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
-              <div style={{ height: 2, background: "#1E3A5F" }} />
-              <div style={{ padding: "10px 12px" }}>
-                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>🎯 Total Target (EDI)</div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: "#1E3A5F", letterSpacing: "-0.02em" }}>{fmtPeso(totalTargetActive)}</div>
-              </div>
-            </div>
-            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden", display: "flex", alignItems: "center", gap: 10, padding: "8px 12px" }}>
-              <Gauge pct={pctAchievement} color={pctAchievement >= 100 ? "#16A34A" : "#DC2626"} />
-              <div>
-                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600 }}>% Achievement</div>
-                <div style={{ fontSize: 10, color: pctAchievement >= 100 ? "#16A34A" : "#DC2626", fontWeight: 700 }}>{pctAchievement >= 100 ? "Target tercapai" : "Di bawah target"}</div>
-              </div>
-            </div>
-            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                <span style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600 }}>📱 EDI vs Ficom Lite</span>
-                <button onClick={() => setSourceInfoOpen(true)} title="Kenapa beda?"
-                  style={{ width: 14, height: 14, borderRadius: "50%", border: "1px solid var(--border)", background: "var(--surface2)", color: "var(--text3)", fontSize: 9, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, fontFamily: "inherit" }}>i</button>
-              </div>
-              {ficomRef ? (() => {
-                const max = Math.max(totalOmsetActive, ficomRef.value, 1)
-                return (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ width: 28, fontSize: 9, color: "var(--text3)" }}>EDI</span>
-                      <div style={{ flex: 1, height: 8, borderRadius: 4, background: "var(--surface2)" }}>
-                        <div style={{ width: `${(totalOmsetActive / max) * 100}%`, height: "100%", borderRadius: 4, background: "#16A34A" }} />
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ width: 28, fontSize: 9, color: "var(--text3)" }}>Lite</span>
-                      <div style={{ flex: 1, height: 8, borderRadius: 4, background: "var(--surface2)" }}>
-                        <div style={{ width: `${(ficomRef.value / max) * 100}%`, height: "100%", borderRadius: 4, background: "#0369A1" }} />
-                      </div>
-                    </div>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: selisihOmsetFicomLite != null && Math.abs(selisihOmsetFicomLite) < 1 ? "#16A34A" : "#DC2626" }}>
-                      Selisih {fmtPeso(selisihOmsetFicomLite || 0)}
-                    </div>
+          {/* KPI row — DIBALIKIN ke 6 kartu angka polos (diminta user:
+              versi gauge/mini-bar sebelumnya nggak kebaca maksudnya).
+              Paragraf penjelasan panjang (V06 histori, EDI vs Ficom Lite)
+              TETAP di modal info (ⓘ di judul) — itu bagian yang memang
+              dikeluhin kepanjangan, bukan kartu-kartunya. */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 8 }}>
+            {[
+              { label: "Total Omset (EDI)", value: fmtPeso(totalOmsetActive), color: "#16A34A", icon: "💰" },
+              { label: "Total Target (EDI)", value: fmtPeso(totalTargetActive), color: "#1E3A5F", icon: "🎯" },
+              { label: "% Achievement", value: fmtPct(pctAchievement), color: pctAchievement >= 100 ? "#16A34A" : "#DC2626", icon: pctAchievement >= 100 ? "✅" : "⚠️" },
+              {
+                label: "Ficom Lite — Omset",
+                value: ficomRef ? fmtPeso(ficomRef.value) : "n/a — belum sync",
+                color: "#0369A1", icon: "📱",
+              },
+              {
+                label: "Ficom Lite — Target",
+                value: ficomRef ? fmtPeso(ficomRef.target) : "n/a — belum sync",
+                color: "#0369A1", icon: "📱",
+              },
+              {
+                label: "Selisih Omset (EDI − Ficom Lite)",
+                value: ficomRef ? fmtPeso(selisihOmsetFicomLite || 0) : "n/a",
+                color: selisihOmsetFicomLite != null && Math.abs(selisihOmsetFicomLite) < 1 ? "#16A34A" : "#DC2626",
+                icon: "⚖️",
+              },
+            ].map((c, i) => (
+              <div key={i} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
+                <div style={{ height: 2, background: c.color }} />
+                <div style={{ padding: "10px 12px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                    <span style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, lineHeight: 1.3 }}>{c.label}</span>
+                    <span style={{ fontSize: 14 }}>{c.icon}</span>
                   </div>
-                )
-              })() : (
-                <div style={{ fontSize: 10, color: "var(--text3)" }}>n/a — belum sync</div>
-              )}
-            </div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: c.color, letterSpacing: "-0.02em" }}>{c.value}</div>
+                </div>
+              </div>
+            ))}
           </div>
 
           <p style={{ fontSize: 10, color: "var(--text3)" }}>
@@ -623,36 +601,40 @@ export default function OmzetPhiPage() {
 
           {/* Top 10 Nasional */}
           <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px" }}>
-            <h3 style={{ fontSize: 12, fontWeight: 700, color: "var(--text)", marginBottom: 10 }}>Top 10 Penyumbang Omset — Nasional ({monthLabel(activePeriod)})</h3>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
-              <thead>
-                <tr style={{ textAlign: "left", color: "var(--text3)", borderBottom: "1px solid var(--border)" }}>
-                  <th style={{ padding: "6px 8px" }}>#</th>
-                  <th style={{ padding: "6px 8px" }}>ADP</th>
-                  <th style={{ padding: "6px 8px" }}>RDM</th>
-                  <th style={{ padding: "6px 8px" }}>ADM</th>
-                  <th style={{ padding: "6px 8px", textAlign: "right" }}>Omset</th>
-                  <th style={{ padding: "6px 8px", textAlign: "right" }}>Target</th>
-                  <th style={{ padding: "6px 8px", textAlign: "right" }}>%</th>
-                </tr>
-              </thead>
-              <tbody>
-                {top10Nasional.map((r, i) => {
-                  const full = activeRows.find(x => (x.distributor_nm || x.distributor_id) === r.name)
-                  return (
-                    <tr key={i} style={{ borderBottom: "1px solid var(--border)" }}>
-                      <td style={{ padding: "6px 8px", color: "var(--text3)" }}>{i + 1}</td>
-                      <td style={{ padding: "6px 8px", fontWeight: 600, color: "var(--text)" }}>{r.name}</td>
-                      <td style={{ padding: "6px 8px", color: "var(--text3)" }}>{full?.grsm_name || "-"}</td>
-                      <td style={{ padding: "6px 8px", color: "var(--text3)" }}>{full?.rsm_name || "-"}</td>
-                      <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: 700, color: "#16A34A" }}>{fmtPeso(r.omset)}</td>
-                      <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text3)" }}>{fmtPeso(full?.target_omset || 0)}</td>
-                      <td style={{ padding: "6px 8px", textAlign: "right", color: (full?.perc_omset || 0) >= 100 ? "#16A34A" : "#DC2626" }}>{full?.perc_omset != null ? fmtPct(full.perc_omset) : "-"}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <h3 style={{ fontSize: 12, fontWeight: 700, color: "var(--text)", marginBottom: 10 }}>Semua ADP — Penyumbang Omset Nasional ({monthLabel(activePeriod)}) · {paretoData.length} ADP</h3>
+            <div style={{ maxHeight: 420, overflowY: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", color: "var(--text3)", borderBottom: "1px solid var(--border)", background: "var(--surface)", position: "sticky", top: 0 }}>
+                    <th style={{ padding: "6px 8px" }}>#</th>
+                    <th style={{ padding: "6px 8px" }}>ADP</th>
+                    <th style={{ padding: "6px 8px" }}>RDM</th>
+                    <th style={{ padding: "6px 8px" }}>ADM</th>
+                    <th style={{ padding: "6px 8px", textAlign: "right" }}>Omset</th>
+                    <th style={{ padding: "6px 8px", textAlign: "right" }}>% Total</th>
+                    <th style={{ padding: "6px 8px", textAlign: "right" }}>Target</th>
+                    <th style={{ padding: "6px 8px", textAlign: "right" }}>%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paretoData.map((r, i) => {
+                    const full = activeRows.find(x => (x.distributor_nm || x.distributor_id) === r.name)
+                    return (
+                      <tr key={i} style={{ borderBottom: "1px solid var(--border)" }}>
+                        <td style={{ padding: "6px 8px", color: "var(--text3)" }}>{i + 1}</td>
+                        <td style={{ padding: "6px 8px", fontWeight: 600, color: "var(--text)" }}>{r.name}</td>
+                        <td style={{ padding: "6px 8px", color: "var(--text3)" }}>{full?.grsm_name || "-"}</td>
+                        <td style={{ padding: "6px 8px", color: "var(--text3)" }}>{full?.rsm_name || "-"}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: 700, color: "#16A34A" }}>{fmtPeso(r.omset)}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text3)" }}>{totalOmsetActive > 0 ? fmtPct((r.omset / totalOmsetActive) * 100) : "-"}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text3)" }}>{fmtPeso(full?.target_omset || 0)}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", color: (full?.perc_omset || 0) >= 100 ? "#16A34A" : "#DC2626" }}>{full?.perc_omset != null ? fmtPct(full.perc_omset) : "-"}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Breakdown per Wilayah — SEMUA ADP (bukan cuma top 3 lagi), tiap
