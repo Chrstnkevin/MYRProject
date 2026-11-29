@@ -799,6 +799,9 @@ export default function CodaPage() {
   // satu-satunya cara nyari row tertentu di ribuan baris x puluhan kolom
   // adalah search, bukan scroll manual (diminta user).
   const [docSearch, setDocSearch] = useState("")
+  // Filter dropdown "BR PIC" buat tab Semua Dokumen (diminta user) — ""
+  // = semua, nggak difilter.
+  const [docBrPicFilter, setDocBrPicFilter] = useState("")
   const [planPilotReportText, setPlanPilotReportText] = useState<string | null>(null)
   const [adopReportText, setAdopReportText] = useState<string | null>(null)
   // Popup "Form Release (Excel)" — data di sini SELALU diprefill dari
@@ -1175,13 +1178,16 @@ export default function CodaPage() {
           </div>
         </>
       ) : !error && (() => {
+        const docBrPicOptions = Array.from(new Set(rows.map(r => getFieldValue(r.values, "BR PIC")).filter(Boolean))).sort()
+        const brPicFilteredRows = docBrPicFilter ? rows.filter(r => getFieldValue(r.values, "BR PIC") === docBrPicFilter) : rows
+
         const q = docSearch.trim().toLowerCase()
         // Search tetap jalan ke SEMUA kolom asli (`columns`, bukan
         // `docFoundCols` yang udah dikurasi) — biar tetap ketemu dokumen
         // lewat kata di kolom yang nggak ditampilin (mis. Description).
         const searchedRows = q
-          ? rows.filter(r => columns.some(c => fmtCell(r.values?.[c]).toLowerCase().includes(q)))
-          : rows
+          ? brPicFilteredRows.filter(r => columns.some(c => fmtCell(r.values?.[c]).toLowerCase().includes(q)))
+          : brPicFilteredRows
 
         // Section "Scoring belum diisi" (diminta user) — row dianggap
         // "punya gap" kalau BR PIC-nya Christian Kevin DAN salah satu
@@ -1220,10 +1226,23 @@ export default function CodaPage() {
               </div>
             )}
 
-            <div style={{ position: "relative", maxWidth: 360 }}>
-              <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text3)" }} />
-              <input value={docSearch} onChange={e => setDocSearch(e.target.value)} placeholder="Cari di semua kolom..."
-                style={{ width: "100%", padding: "8px 10px 8px 32px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text)", fontSize: 12, fontFamily: "inherit" }} />
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div style={{ position: "relative", flex: "1 1 280px", maxWidth: 360 }}>
+                <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text3)" }} />
+                <input value={docSearch} onChange={e => setDocSearch(e.target.value)} placeholder="Cari di semua kolom..."
+                  style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px 8px 32px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text)", fontSize: 12, fontFamily: "inherit" }} />
+              </div>
+              {docBrPicOptions.length > 0 && (
+                <div style={{ flex: "1 1 200px", maxWidth: 240 }}>
+                  <SearchableSelect value={docBrPicFilter} onChange={setDocBrPicFilter} options={docBrPicOptions} placeholder="— Semua BR PIC —" />
+                </div>
+              )}
+              {docBrPicFilter && (
+                <button onClick={() => setDocBrPicFilter("")}
+                  style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface2)", color: "var(--text2)", fontSize: 11, fontFamily: "inherit", cursor: "pointer" }}>
+                  Reset BR PIC
+                </button>
+              )}
             </div>
 
             <StatTileRow total={searchedRows.length} statusValues={searchedRows.map(r => getFieldValue(r.values, "Status Dev"))} />
