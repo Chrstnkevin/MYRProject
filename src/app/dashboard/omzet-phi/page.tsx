@@ -3,8 +3,8 @@
 
 import { useEffect, useState } from "react"
 import {
-  ComposedChart, Bar, BarChart, AreaChart, Area, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell, ReferenceLine, LabelList,
+  ComposedChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid,
+  Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell,
 } from "recharts"
 import { supabase } from "@/lib/supabase"
 
@@ -331,50 +331,69 @@ export default function OmzetPhiPage() {
   })
 
   // ── Derivasi Ringkasan Tahunan (LIVE, lihat aggregateYearly) ──
+  // Redesign total (diminta user, versi sebelumnya masih bingungin):
+  // - Kartu KPI disederhanakan, perbandingan ke tahun lalu (belum tentu
+  //   akurat krn backfill 2025 masih baru) DIPINDAH keluar dari headline,
+  //   cuma muncul di tabel/breakdown buat yang mau lihat detail.
+  // - Chart "Growth YoY per ADP" DIHAPUS total (diminta user, terlalu
+  //   banyak noise dari ADP yang datanya sendiri-sendiri kecil) — diganti
+  //   breakdown per WILAYAH yang jauh lebih stabil (banyak ADP digabung,
+  //   outlier 1-2 ADP nggak terlalu mengguncang).
+  // - Semua ADP ditampilin (bukan cuma 10) dalam bentuk TABEL (nama kebaca
+  //   langsung, nggak perlu hover) — pola sama kayak tabel "Semua ADP"
+  //   di bagian bulanan atas yang sudah disukai user.
   const yearlyYears = Array.from(new Set(rows.map(r => Number(r.period_month.slice(0, 4))))).sort((a, b) => b - a)
   const activeYearlyYear = (selectedYearlyYear && yearlyYears.includes(selectedYearlyYear)) ? selectedYearlyYear : yearlyYears[0] || null
   const activeYearlyRows = activeYearlyYear ? aggregateYearly(rows, activeYearlyYear) : []
-  const yearlySttPrevTotal = activeYearlyRows.reduce((s, r) => s + r.sttPrev, 0)
   const yearlySttCurrentTotal = activeYearlyRows.reduce((s, r) => s + r.sttCurrent, 0)
   const yearlyTargetTotal = activeYearlyRows.reduce((s, r) => s + r.targetCurrent, 0)
-  const yearlyGrowthNasional = yearlySttPrevTotal > 0 ? ((yearlySttCurrentTotal - yearlySttPrevTotal) / yearlySttPrevTotal) * 100 : 0
   const yearlyAchNasional = yearlyTargetTotal > 0 ? (yearlySttCurrentTotal / yearlyTargetTotal) * 100 : 0
-  // Top 10 ADP terbesar (by Omset tahun berjalan) — buat bar chart vs tahun lalu.
-  const yearlyTop10 = [...activeYearlyRows].sort((a, b) => b.sttCurrent - a.sttCurrent).slice(0, 10)
-    .map(r => ({ name: r.adpName, prev: r.sttPrev, current: r.sttCurrent }))
-  // Growth leaderboard — 6 naik tertinggi + 6 turun terdalam (diverging bar).
-  // BUG sebelumnya: ambil top 6 gainer DAN top 6 decliner independen dari
-  // array yang sama — kalau ADP yang punya data growth cuma sedikit
-  // (umum banget sekarang, 2025 belum lengkap ke-backfill semua), 2
-  // slice itu TUMPANG TINDIH, ADP yang sama nongol 2x di chart (dilaporin
-  // user, kelihatan jelas di screenshot). Fix: sort SEKALI, potong dari
-  // 2 ujung yang SALING NGGAK NUMPUK (leaderboardN dibatasi supaya 2x
-  // potongannya nggak pernah lebih dari total data yang ada).
-  const yearlyWithGrowth = activeYearlyRows.filter(r => r.growth != null)
-  const yearlySortedByGrowth = [...yearlyWithGrowth].sort((a, b) => (a.growth || 0) - (b.growth || 0))
-  const yearlyLeaderboardN = Math.min(6, Math.floor(yearlySortedByGrowth.length / 2))
-  const yearlyTopDecliners = yearlySortedByGrowth.slice(0, yearlyLeaderboardN)
-  const yearlyTopGainers = yearlySortedByGrowth.slice(yearlySortedByGrowth.length - yearlyLeaderboardN).reverse()
-  const yearlyGrowthChartData = [...yearlyTopDecliners, ...yearlyTopGainers].map(r => ({ name: r.adpName, growth: r.growth || 0 }))
-  // Backfill 2025 masih baru & belum tervalidasi — growth yang keliatan
-  // ekstrem (ratusan/ribuan %) kemungkinan besar karena data 2025-nya
-  // belum lengkap/akurat, bukan pertumbuhan beneran. Dikasih peringatan
-  // jelas, BUKAN disembunyikan, biar user nggak kejebak percaya angka
-  // yang masih meragukan.
-  const yearlyGrowthLooksUnreliable = yearlyGrowthChartData.some(d => Math.abs(d.growth) > 300) || Math.abs(yearlyGrowthNasional) > 300
-  // Donut: berapa ADP sudah capai target (Ach >= 100%) vs belum.
+  // CB (coverage outlet) / OA (outlet aktif) — angka CAKUPAN, bukan
+  // transaksi, jadi dijumlah ANTAR ADP (tiap ADP beda outlet), TAPI per
+  // ADP sendiri udah ambil status BULAN TERAKHIR (bukan dijumlah per
+  // bulan — lihat aggregateYearly).
+  const yearlyCbTotal = activeYearlyRows.reduce((s, r) => s + r.cbTotal, 0)
+  const yearlyMtdOaTotal = activeYearlyRows.reduce((s, r) => s + r.mtdOa, 0)
+  const yearlyOaVsCb = yearlyCbTotal > 0 ? (yearlyMtdOaTotal / yearlyCbTotal) * 100 : null
+
+  // Tabel SEMUA ADP (bukan cuma top 10) — diurut omset tahun berjalan desc.
+  const yearlyAllAdp = [...activeYearlyRows].sort((a, b) => b.sttCurrent - a.sttCurrent)
+
+  // Berapa ADP sudah capai target (Ach >= 100%) vs belum — buat kartu
+  // "ADP Capai Target" (angka polos, nggak pakai donut lagi biar
+  // kartunya tetap simpel kayak diminta user).
   const yearlyAchComputed = activeYearlyRows.filter(r => r.achievement != null)
   const yearlyAchMetCount = yearlyAchComputed.filter(r => (r.achievement || 0) >= 100).length
-  const yearlyAchPieData = [
-    { name: "Tercapai (≥100%)", value: yearlyAchMetCount, color: "#16A34A" },
-    { name: "Belum tercapai", value: yearlyAchComputed.length - yearlyAchMetCount, color: "#DC2626" },
-  ]
+
+  // Breakdown per WILAYAH (join ke master_data_adp lewat masterMap yang
+  // sama dipakai bagian bulanan) — jauh lebih stabil buat lihat YoY
+  // ketimbang per-ADP (puluhan ADP kecil digabung per wilayah, 1-2 ADP
+  // yang datanya aneh nggak langsung bikin angka ekstrem kayak sebelumnya).
+  const YEARLY_WILAYAH_COLORS = ["#16A34A", "#0369A1", "#7C3AED", "#DC2626", "#F59E0B", "#0891B2", "#DB2777"]
+  const yearlyWilayahBreakdown = (() => {
+    const byWilayah = new Map<string, { current: number; prev: number; target: number }>()
+    for (const r of activeYearlyRows) {
+      const wilayah = masterMap.get(r.distributorId) || "Lainnya"
+      const e = byWilayah.get(wilayah) || { current: 0, prev: 0, target: 0 }
+      e.current += r.sttCurrent
+      e.prev += r.sttPrev
+      e.target += r.targetCurrent
+      byWilayah.set(wilayah, e)
+    }
+    return Array.from(byWilayah.entries())
+      .map(([wilayah, e]) => ({
+        wilayah, current: e.current, prev: e.prev, target: e.target,
+        growth: e.prev > 0 ? ((e.current - e.prev) / e.prev) * 100 : null,
+        achievement: e.target > 0 ? (e.current / e.target) * 100 : null,
+      }))
+      .sort((a, b) => b.current - a.current)
+  })()
+  const yearlyWilayahPieData = yearlyWilayahBreakdown.map((w, i) => ({ name: w.wilayah, value: w.current, color: YEARLY_WILAYAH_COLORS[i % YEARLY_WILAYAH_COLORS.length] }))
 
   function handleYearlyExport() {
     if (!activeYearlyYear) return
     const headers = ["ADP", "Kota", `Omset ${activeYearlyYear - 1}`, `Omset ${activeYearlyYear}`, `Target ${activeYearlyYear}`, "Achievement", "Growth", "CB Total (terakhir)", "MTD OA (terakhir)"]
-    const rowsData = activeYearlyRows
-      .slice().sort((a, b) => b.sttCurrent - a.sttCurrent)
+    const rowsData = yearlyAllAdp
       .map(r => [r.adpName, r.city || "", r.sttPrev, r.sttCurrent, r.targetCurrent, r.achievement ?? "", r.growth ?? "", r.cbTotal, r.mtdOa])
     downloadCSV(`omzet-phi-tahunan-${activeYearlyYear}.csv`, toCSV(headers, rowsData))
   }
@@ -655,12 +674,15 @@ export default function OmzetPhiPage() {
         </>
       )}
 
-      {/* ── Ringkasan Tahunan — LIVE dari omzet_phi_snapshot (diminta user:
-          jangan upload Excel, tarik langsung dari EDI Omzet Dashboard yang
-          udah ke-sync per bulan). Chart-first, tabel detail lengkap
-          sengaja TIDAK ditampilkan di halaman (cuma via Export CSV), biar
-          halaman tetap ringan dibaca. ── */}
-      <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* ── Ringkasan Tahunan — LIVE dari omzet_phi_snapshot, diredesign
+          total (diminta user): kartu disederhanakan (perbandingan ke
+          tahun lalu dipindah ke tabel/wilayah, bukan headline yang
+          membingungkan), SEMUA ADP ditampilin sebagai tabel (bukan cuma
+          10 di bar chart), chart Growth per-ADP DIHAPUS (terlalu noisy),
+          diganti breakdown per WILAYAH (pie + YoY per wilayah, lebih
+          stabil), + kartu Coverage (CB/OA) yang sebelumnya kehitung tapi
+          nggak pernah ditampilin. ── */}
+      <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <h3 style={{ fontSize: 13, fontWeight: 800, color: "var(--text)", display: "flex", alignItems: "center", gap: 6 }}>
             📅 Ringkasan Tahunan
@@ -680,104 +702,106 @@ export default function OmzetPhiPage() {
 
         {activeYearlyYear ? (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
+            {/* 4 kartu, 1 angka/tujuan per kartu — nggak ada lagi kartu
+                yang nyampur beberapa konsep sekaligus (dulu "Omset →" +
+                "YoY" + ikon warning digabung 1 kartu, bikin bingung). */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
               <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "10px 12px" }}>
-                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>Omset {activeYearlyYear - 1} → {activeYearlyYear}</div>
-                <div style={{ fontSize: 14, fontWeight: 800, color: "var(--text)" }}>{fmtPeso(yearlySttPrevTotal)} → {fmtPeso(yearlySttCurrentTotal)}</div>
-                {/* yearlySttPrevTotal 0 BUKAN berarti omset tahun lalu
-                    beneran nol — paling sering karena data tahun lalu
-                    belum pernah ditarik ("Tarik Histori" belum dijalankan
-                    sejak diperluas ke 2 tahun). Dibedakan jelas dari "0%
-                    growth" asli biar nggak menyesatkan (dilaporin user). */}
-                {yearlySttPrevTotal > 0 ? (
-                  <div style={{ fontSize: 11, fontWeight: 700, color: yearlyGrowthNasional >= 0 ? "#16A34A" : "#DC2626", display: "flex", alignItems: "center", gap: 4 }}>
-                    {yearlyGrowthNasional >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(yearlyGrowthNasional))} YoY
-                    {yearlyGrowthLooksUnreliable && <span title={`Data ${activeYearlyYear - 1} kemungkinan belum lengkap — angka ini bisa meleset`} style={{ color: "#92400E", fontSize: 10, cursor: "help" }}>⚠️</span>}
-                  </div>
-                ) : (
-                  <div style={{ fontSize: 10, color: "var(--text3)" }}>Belum ada data {activeYearlyYear - 1} — jalankan &quot;Tarik Histori dari Ficom&quot;</div>
-                )}
+                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>Total Omset {activeYearlyYear}</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--text)" }}>{fmtPeso(yearlySttCurrentTotal)}</div>
+                <div style={{ fontSize: 10, color: "var(--text3)" }}>{activeYearlyRows.length} ADP tercatat</div>
               </div>
               <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}>
                 <Gauge pct={yearlyAchNasional} color={yearlyAchNasional >= 100 ? "#16A34A" : "#DC2626"} size={44} />
                 <div>
-                  <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600 }}>Achievement Nasional</div>
-                  <div style={{ fontSize: 10, color: "var(--text3)" }}>vs Target {fmtPeso(yearlyTargetTotal)}</div>
+                  <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600 }}>Achievement</div>
+                  <div style={{ fontSize: 10, color: "var(--text3)" }}>Target {fmtPeso(yearlyTargetTotal)}</div>
                 </div>
               </div>
-              <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "6px 12px", display: "flex", alignItems: "center", gap: 8 }}>
-                {/* Donut-nya sengaja diperbesar + dikasih label angka di
-                    tengah — rasio 2 vs 83 bikin irisan hijau nyaris nggak
-                    kelihatan kalau cuma mengandalkan warna (dilaporin
-                    user "susah dibaca"), jadi angka persisnya DITARUH di
-                    tengah lingkaran, bukan cuma warna doang. */}
-                <div style={{ position: "relative", width: 64, height: 64, flexShrink: 0 }}>
-                  <ResponsiveContainer width="100%" height="100%">
+              <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "10px 12px" }}>
+                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>ADP Capai Target</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--text)" }}>{yearlyAchMetCount} <span style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600 }}>/ {yearlyAchComputed.length}</span></div>
+                <div style={{ fontSize: 10, color: "var(--text3)" }}>sudah capai target 100%</div>
+              </div>
+              <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "10px 12px" }}>
+                <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>Coverage (CB / OA)</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--text)" }}>{yearlyCbTotal.toLocaleString("id-ID")} / {yearlyMtdOaTotal.toLocaleString("id-ID")}</div>
+                <div style={{ fontSize: 10, color: "var(--text3)" }}>{yearlyOaVsCb != null ? `${fmtPct(yearlyOaVsCb)} outlet aktif dari cakupan` : "belum ada data"}</div>
+              </div>
+            </div>
+
+            {/* Semua ADP (bukan cuma top 10) — tabel scroll, nama kebaca
+                langsung tanpa hover (diminta user). */}
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>Semua ADP — Omset {activeYearlyYear} ({yearlyAllAdp.length} ADP)</div>
+              <div style={{ maxHeight: 360, overflowY: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+                  <thead>
+                    <tr style={{ textAlign: "left", color: "var(--text3)", borderBottom: "1px solid var(--border)", background: "var(--surface)", position: "sticky", top: 0 }}>
+                      <th style={{ padding: "6px 8px" }}>#</th>
+                      <th style={{ padding: "6px 8px" }}>ADP</th>
+                      <th style={{ padding: "6px 8px", textAlign: "right" }}>Omset {activeYearlyYear}</th>
+                      <th style={{ padding: "6px 8px", textAlign: "right" }}>Omset {activeYearlyYear - 1}</th>
+                      <th style={{ padding: "6px 8px", textAlign: "right" }}>% Total</th>
+                      <th style={{ padding: "6px 8px", textAlign: "right" }}>Achievement</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {yearlyAllAdp.map((r, i) => (
+                      <tr key={r.distributorId} style={{ borderBottom: "1px solid var(--border)" }}>
+                        <td style={{ padding: "6px 8px", color: "var(--text3)" }}>{i + 1}</td>
+                        <td style={{ padding: "6px 8px", fontWeight: 600, color: "var(--text)" }}>{r.adpName}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: 700, color: "#16A34A" }}>{fmtPeso(r.sttCurrent)}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text3)" }}>{r.sttPrev > 0 ? fmtPeso(r.sttPrev) : "–"}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text3)" }}>{yearlySttCurrentTotal > 0 ? fmtPct((r.sttCurrent / yearlySttCurrentTotal) * 100) : "-"}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", color: r.achievement != null ? (r.achievement >= 100 ? "#16A34A" : "#DC2626") : "var(--text3)" }}>{r.achievement != null ? fmtPct(r.achievement) : "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Breakdown per Wilayah — pie (komposisi tahun ini) + daftar
+                YoY per wilayah (jauh lebih stabil drpd per-ADP: puluhan
+                ADP digabung per wilayah, 1-2 ADP yang datanya pincang
+                nggak langsung bikin angka ekstrem). */}
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>Breakdown per Wilayah — Omset {activeYearlyYear - 1} vs {activeYearlyYear}</div>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                <div style={{ width: 170, flexShrink: 0 }}>
+                  <ResponsiveContainer width="100%" height={170}>
                     <PieChart>
-                      <Pie data={yearlyAchPieData} dataKey="value" nameKey="name" innerRadius={20} outerRadius={32} paddingAngle={2} startAngle={90} endAngle={-270}>
-                        {yearlyAchPieData.map((d, i) => <Cell key={i} fill={d.color} />)}
+                      <Pie data={yearlyWilayahPieData} dataKey="value" nameKey="name" innerRadius={40} outerRadius={75} paddingAngle={2}>
+                        {yearlyWilayahPieData.map((d, i) => <Cell key={i} fill={d.color} />)}
                       </Pie>
-                      <Tooltip formatter={(v: number, n: string) => [`${v} ADP`, n]} />
+                      <Tooltip formatter={(v: number, n: string) => [fmtPeso(v), n]} />
                     </PieChart>
                   </ResponsiveContainer>
-                  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 800, color: "#16A34A", pointerEvents: "none" }}>
-                    {yearlyAchComputed.length > 0 ? `${Math.round((yearlyAchMetCount / yearlyAchComputed.length) * 100)}%` : "-"}
-                  </div>
+                  <div style={{ fontSize: 9, color: "var(--text3)", textAlign: "center" }}>komposisi omset {activeYearlyYear}</div>
                 </div>
-                <div style={{ fontSize: 10, color: "var(--text3)", whiteSpace: "nowrap" }}>
-                  <strong style={{ color: "#16A34A" }}>{yearlyAchMetCount}</strong> tercapai ·{" "}
-                  <strong style={{ color: "#DC2626" }}>{yearlyAchComputed.length - yearlyAchMetCount}</strong> belum
+                <div style={{ flex: "1 1 280px", display: "flex", flexDirection: "column", gap: 6 }}>
+                  {yearlyWilayahBreakdown.map((w, i) => (
+                    <div key={w.wilayah} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", background: "var(--surface2)", borderRadius: 8 }}>
+                      <span style={{ width: 9, height: 9, borderRadius: "50%", background: YEARLY_WILAYAH_COLORS[i % YEARLY_WILAYAH_COLORS.length], flexShrink: 0 }} />
+                      <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", width: 70, flexShrink: 0 }}>{w.wilayah}</span>
+                      <span style={{ fontSize: 11, color: "var(--text3)", flex: 1 }}>{w.prev > 0 ? fmtPeso(w.prev) : "–"} → <strong style={{ color: "var(--text)" }}>{fmtPeso(w.current)}</strong></span>
+                      {w.growth != null ? (
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: w.growth >= 0 ? "#16A34A" : "#DC2626", display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                          {w.growth >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(w.growth))}
+                          {Math.abs(w.growth) > 300 && <span title={`Data ${activeYearlyYear - 1} wilayah ini kemungkinan belum lengkap`} style={{ cursor: "help" }}>⚠️</span>}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 10, color: "var(--text3)", flexShrink: 0 }}>belum ada data {activeYearlyYear - 1}</span>
+                      )}
+                      {w.achievement != null && (
+                        <span style={{ fontSize: 9, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: w.achievement >= 100 ? "#DCFCE7" : "#FEE2E2", color: w.achievement >= 100 ? "#166534" : "#991B1B", flexShrink: 0 }}>{fmtPct(w.achievement)}</span>
+                      )}
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
-
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 4 }}>Top 10 ADP — Omset {activeYearlyYear - 1} vs {activeYearlyYear}</div>
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={yearlyTop10} margin={{ top: 20, right: 8, left: -8, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="name" tick={false} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={6} />
-                  <YAxis tick={{ fontSize: 9 }} tickFormatter={fmtCompact} />
-                  <Tooltip formatter={(v: number, n: string) => [fmtPeso(v), n]} labelFormatter={(_, p) => p?.[0]?.payload?.name || ""} />
-                  <Legend wrapperStyle={{ fontSize: 10 }} />
-                  <Bar dataKey="prev" name={`Omset ${activeYearlyYear - 1}`} fill="#94A3B8" radius={[2, 2, 0, 0]} />
-                  <Bar dataKey="current" name={`Omset ${activeYearlyYear}`} fill="#16A34A" radius={[2, 2, 0, 0]}>
-                    {/* Label angka langsung di atas bar — diminta user:
-                        jangan cuma bisa dibaca lewat hover tooltip. */}
-                    <LabelList dataKey="current" position="top" formatter={(v: number) => fmtCompact(v)} style={{ fontSize: 9, fill: "var(--text2)", fontWeight: 700 }} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-              {yearlyTop10.length > 0 && (
-                <p style={{ fontSize: 11, color: "var(--text2)", marginTop: 2 }}>
-                  📌 ADP terbesar tahun {activeYearlyYear}: <strong>{yearlyTop10[0].name}</strong> ({fmtPeso(yearlyTop10[0].current)}).
-                </p>
-              )}
-            </div>
-
-            {yearlyGrowthChartData.length > 0 && (
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 4 }}>Growth YoY — Top Naik &amp; Turun</div>
-                {yearlyGrowthLooksUnreliable && (
-                  <p style={{ fontSize: 10.5, color: "#92400E", background: "#FEF3C7", borderRadius: 6, padding: "5px 8px", marginBottom: 6 }}>
-                    ⚠️ Ada angka growth yang ekstrem (ratusan/ribuan %) — kemungkinan besar karena data {activeYearlyYear - 1} hasil &quot;Tarik Histori&quot; belum lengkap/akurat utk sebagian ADP, bukan pertumbuhan beneran. Jangan dipakai buat keputusan dulu sebelum dicek manual.
-                  </p>
-                )}
-                <ResponsiveContainer width="100%" height={Math.max(180, yearlyGrowthChartData.length * 26)}>
-                  <BarChart data={yearlyGrowthChartData} layout="vertical" margin={{ top: 4, right: 40, left: 4, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
-                    <XAxis type="number" tick={{ fontSize: 9 }} tickFormatter={(v: number) => `${v}%`} />
-                    <YAxis type="category" dataKey="name" tick={{ fontSize: 9 }} width={150} />
-                    <ReferenceLine x={0} stroke="var(--border)" />
-                    <Tooltip formatter={(v: number) => [`${v.toFixed(1)}%`, "Growth"]} />
-                    <Bar dataKey="growth" radius={[2, 2, 2, 2]}>
-                      {yearlyGrowthChartData.map((d, i) => <Cell key={i} fill={d.growth >= 0 ? "#16A34A" : "#DC2626"} />)}
-                      <LabelList dataKey="growth" position="right" formatter={(v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`} style={{ fontSize: 9, fontWeight: 700 }} />
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
           </>
         ) : (
           <div style={{ textAlign: "center", padding: "24px", color: "var(--text3)", fontSize: 12 }}>
