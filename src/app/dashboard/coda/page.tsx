@@ -15,7 +15,7 @@
 // akun Superhuman Docs, bukan kode.
 
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react"
-import { RefreshCw, AlertCircle, Loader2, ExternalLink } from "lucide-react"
+import { RefreshCw, AlertCircle, Loader2, ExternalLink, Search } from "lucide-react"
 import MotivationBanner from "@/components/layout/MotivationBanner"
 import { isoWeekInfo, isoWeekStart, parseYearWeek } from "@/lib/isoWeek"
 import { detectCompanies, findDriveFileForDoc, type DriveFile } from "@/lib/docMatch"
@@ -216,25 +216,76 @@ function toStatusArray(v: unknown): unknown[] {
 // sebelumnya semua kolom ditampilin plain text, kelihatan monoton
 // dibanding tampilan asli Coda yang warna-warni per status.
 function isStatusColumn(c: string): boolean { return /status/i.test(c) }
-function statusColor(v: string): { bg: string; fg: string } {
+
+// Satu sumber kebenaran buat pengelompokan status (dipakai badge warna DI
+// TABEL, stat tile ringkasan, DAN pengecekan "udah kelar" buat reminder
+// telat) — sebelumnya 3 tempat ini masing-masing nebak sendiri2 dari
+// substring, gampang drift kalau salah satu diubah tapi yang lain kelupaan.
+// Urutan cek PENTING (dari paling spesifik/final ke paling umum) karena
+// beberapa value bisa cocok ke lebih dari 1 aturan. Palet ini SUDAH
+// divalidasi CVD-safe (node scripts/validate_palette.js dari skill
+// dataviz, 4 warna foreground-nya PASS semua check).
+type StatusBucket = "done" | "hold" | "test" | "progress" | "other"
+function statusBucket(v: string): StatusBucket {
   const s = v.trim().toUpperCase()
-  // Diperluas pas ketemu kosakata status table "ADOP BACKLOG" (ON
-  // PROGRESS/HOLD/OPG DR/OPG TEST/PILOT/DONE) yang beda dari table
-  // "Plan Pilot" (OPEN DEV/READY TO PILOT/OPEN TEST) — urutan cek ini
-  // PENTING (dari paling spesifik/final ke paling umum) karena beberapa
-  // value bisa cocok ke lebih dari 1 aturan.
-  if (s.includes("READY") || s.includes("DONE") || s.includes("RELEASE") || s.includes("PILOT")) return { bg: "#DCFCE7", fg: "#166534" }
-  if (s.includes("HOLD")) return { bg: "#EDE9FE", fg: "#5B21B6" }
-  if (s.includes("TEST")) return { bg: "#FEF3C7", fg: "#92400E" }
-  if (s.includes("PROGRESS") || s.includes("OPEN") || s.includes("DEV") || s.includes("DR")) return { bg: "#E0F2FE", fg: "#075985" }
-  return { bg: "var(--surface2)", fg: "var(--text3)" }
+  if (s.includes("READY") || s.includes("DONE") || s.includes("RELEASE") || s.includes("PILOT")) return "done"
+  if (s.includes("HOLD")) return "hold"
+  if (s.includes("TEST")) return "test"
+  if (s.includes("PROGRESS") || s.includes("OPEN") || s.includes("DEV") || s.includes("DR")) return "progress"
+  return "other"
 }
-// "Udah kelar" kalau masuk bucket pertama statusColor() di atas (ijo) —
-// dipakai buat nentuin apakah masih relevan dicek telat/nggaknya (item
-// yang udah DONE/RELEASE/PILOT nggak perlu diingetin lagi).
-function isDoneStatusText(v: string): boolean {
-  const s = v.trim().toUpperCase()
-  return s.includes("READY") || s.includes("DONE") || s.includes("RELEASE") || s.includes("PILOT")
+const STATUS_BUCKET_STYLE: Record<StatusBucket, { bg: string; fg: string; label: string }> = {
+  done:     { bg: "#DCFCE7", fg: "#166534", label: "Selesai" },
+  hold:     { bg: "#EDE9FE", fg: "#5B21B6", label: "Hold" },
+  test:     { bg: "#FEF3C7", fg: "#92400E", label: "Test" },
+  progress: { bg: "#E0F2FE", fg: "#075985", label: "Progress" },
+  other:    { bg: "var(--surface2)", fg: "var(--text3)", label: "Lainnya" },
+}
+function statusColor(v: string): { bg: string; fg: string } {
+  const { bg, fg } = STATUS_BUCKET_STYLE[statusBucket(v)]
+  return { bg, fg }
+}
+// "Udah kelar" — item di bucket "done" nggak perlu diingetin telat lagi.
+function isDoneStatusText(v: string): boolean { return statusBucket(v) === "done" }
+
+// Breakdown jumlah baris per bucket status, buat stat tile ringkasan di
+// atas tiap tab (dataviz: "single headline" — angka besar + label, lebih
+// cepat dibaca daripada scroll tabel ribuan baris buat ngerti kondisi
+// umumnya). Cuma balikin bucket yang beneran ada datanya.
+function summarizeStatusBuckets(values: string[]): { bucket: StatusBucket; label: string; n: number; fg: string }[] {
+  const counts = new Map<StatusBucket, number>()
+  for (const v of values) {
+    if (!v || v === "—") continue
+    counts.set(statusBucket(v), (counts.get(statusBucket(v)) || 0) + 1)
+  }
+  return (Object.keys(STATUS_BUCKET_STYLE) as StatusBucket[])
+    .filter(b => (counts.get(b) || 0) > 0)
+    .map(b => ({ bucket: b, label: STATUS_BUCKET_STYLE[b].label, n: counts.get(b)!, fg: STATUS_BUCKET_STYLE[b].fg }))
+}
+
+// Stat tile kecil (angka besar + label) — dipakai buat ringkasan "Total
+// baris" & breakdown status di atas tiap tab CODA.
+function StatTile({ label, value, color }: { label: string; value: string | number; color?: string }) {
+  return (
+    <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 14px", flex: "1 1 100px", minWidth: 96 }}>
+      <div style={{ fontSize: 19, fontWeight: 800, color: color || "var(--text)", lineHeight: 1.15 }}>{typeof value === "number" ? value.toLocaleString("id-ID") : value}</div>
+      <div style={{ fontSize: 10.5, color: "var(--text3)", marginTop: 3, fontWeight: 600 }}>{label}</div>
+    </div>
+  )
+}
+
+// Baris stat tile: "Total baris" + breakdown per bucket status (kalau ada
+// kolom status yang kebaca di `rows`). `statusValues` opsional — kalau
+// nggak dikasih, cuma nampilin Total doang (buat table yang emang nggak
+// punya kolom status relevan).
+function StatTileRow({ total, statusValues }: { total: number; statusValues?: string[] }) {
+  const breakdown = statusValues ? summarizeStatusBuckets(statusValues) : []
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <StatTile label="Total baris" value={total} color="var(--accent)" />
+      {breakdown.map(b => <StatTile key={b.bucket} label={b.label} value={b.n} color={b.fg} />)}
+    </div>
+  )
 }
 
 // Reminder "sprint telat" ADOP (diminta user, berdasarkan Operation
@@ -717,6 +768,11 @@ export default function CodaPage() {
   const [errorByTab, setErrorByTab] = useState<Record<string, string>>({})
   // Filter dropdown "Plan Pilot" — "" = semua, nggak difilter.
   const [planPilotFilter, setPlanPilotFilter] = useState("")
+  // Search teks bebas buat tab "Semua Dokumen" — table ini semua kolom
+  // ditampilin apa adanya (nggak dikurasi kayak Plan Pilot/ADOP), jadi
+  // satu-satunya cara nyari row tertentu di ribuan baris x puluhan kolom
+  // adalah search, bukan scroll manual (diminta user).
+  const [docSearch, setDocSearch] = useState("")
   const [planPilotReportText, setPlanPilotReportText] = useState<string | null>(null)
   const [adopReportText, setAdopReportText] = useState<string | null>(null)
   // Popup "Form Release (Excel)" — data di sini SELALU diprefill dari
@@ -1008,6 +1064,8 @@ export default function CodaPage() {
             </p>
           )}
 
+          <StatTileRow total={planPilotRows.length} statusValues={planPilotRows.map(r => getFieldValue(r.values, "Status Dev"))} />
+
           <StatusBarChart title={`Breakdown Status Dev${planPilotFilter ? ` — ${planPilotFilter}` : ""}`} subtitle={`${planPilotRows.length} baris`} data={statusDevPercent} />
 
           <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
@@ -1059,6 +1117,8 @@ export default function CodaPage() {
             </p>
           )}
 
+          <StatTileRow total={adopRows.length} statusValues={adopStatusDevKey ? adopRows.flatMap(r => toStatusArray(r.values?.[adopStatusDevKey]).map(v => fmtCell(v))) : undefined} />
+
           {deadlineCounts.length > 0 && (
             <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px" }}>
               <div style={{ fontSize: 11, fontWeight: 800, color: "var(--text)", marginBottom: 10 }}>Jumlah item per Deadline ({adopActive.label}{adopTimelineFilter.length > 0 ? ` · ${adopTimelineFilter.join(", ")}` : ""}{adopSprintFilter ? ` · ${adopSprintFilter}` : ""})</div>
@@ -1083,11 +1143,28 @@ export default function CodaPage() {
             <AdopTable rows={adopRows} columnOrder={adopFoundCols} docRefKey={adopDocRefKey} statusKey={adopStatusDevKey} companyFiles={driveFiles[adopActive.key.toUpperCase()] || []} />
           </div>
         </>
-      ) : !error && (
-        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
-          <DynamicTable rows={rows} columns={columns} />
-        </div>
-      )}
+      ) : !error && (() => {
+        const q = docSearch.trim().toLowerCase()
+        const searchedRows = q
+          ? rows.filter(r => columns.some(c => fmtCell(r.values?.[c]).toLowerCase().includes(q)))
+          : rows
+        const statusCol = columns.find(isStatusColumn)
+        return (
+          <>
+            <div style={{ position: "relative", maxWidth: 360 }}>
+              <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text3)" }} />
+              <input value={docSearch} onChange={e => setDocSearch(e.target.value)} placeholder="Cari di semua kolom..."
+                style={{ width: "100%", padding: "8px 10px 8px 32px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text)", fontSize: 12, fontFamily: "inherit" }} />
+            </div>
+
+            <StatTileRow total={searchedRows.length} statusValues={statusCol ? searchedRows.map(r => fmtCell(r.values?.[statusCol])) : undefined} />
+
+            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
+              <DynamicTable rows={searchedRows} columns={columns} />
+            </div>
+          </>
+        )
+      })()}
 
       {planPilotReportText !== null && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}
