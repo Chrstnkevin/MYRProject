@@ -175,7 +175,18 @@ async function runSync() {
     // mpp_alert_detail: REPLACE (bukan accumulate) — halaman cuma pernah
     // baca 500 baris terbaru sbg "daftar alert saat ini", bukan histori,
     // jadi baris snapshot lama dibuang biar tabel tidak membengkak terus.
-    await supabase.from("mpp_alert_detail").delete().lt("snapshot_time", now)
+    // SEBELUMNYA error delete ini nggak dicek sama sekali — ketauan jadi
+    // BUG NYATA: tabel ini diam-diam numpuk sampai 192MB (bikin Database
+    // Size Supabase lewat kuota Free Plan), kemungkinan besar gara-gara
+    // tabel ini dibikin di luar migration terlacak (lewat Table Editor,
+    // defaultnya RLS ON tanpa policy apapun) jadi DELETE dari anon key
+    // ini diam-diam gagal (RLS blokir TANPA error, PostgREST balikin "0
+    // rows affected" bukan error) — lihat migration RLS fix & SQL
+    // cleanup manual yang nyertai perubahan ini. Sekarang error-nya
+    // DICEK & DILEMPAR biar kalau gagal lagi (sebab apapun), ketauan
+    // dari response sync, bukan diam-diam numpuk lagi berbulan-bulan.
+    const { error: delAlertErr } = await supabase.from("mpp_alert_detail").delete().lt("snapshot_time", now)
+    if (delAlertErr) throw new Error(`Gagal hapus mpp_alert_detail lama: ${delAlertErr.message}`)
     const rows = alertDetail.map(d => ({ ...d, snapshot_time: now }))
     const chunk = 500
     for (let i = 0; i < rows.length; i += chunk) {
