@@ -75,6 +75,9 @@ function downloadCSV(filename: string, csv: string) {
 }
 
 export default function OmzetPhiPage() {
+  // Popup "info sumber data" (diminta user: tombol kecil biar web tetap
+  // clean, bukan teks panjang nempel permanen di halaman).
+  const [sourceInfoOpen, setSourceInfoOpen] = useState(false)
   const [rows, setRows] = useState<SnapshotRow[]>([])
   const [master, setMaster] = useState<MasterRow[]>([])
   const [ficomLiteRefs, setFicomLiteRefs] = useState<FicomLiteRef[]>([])
@@ -266,7 +269,13 @@ export default function OmzetPhiPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{ width: 42, height: 42, borderRadius: 12, background: "rgba(255,255,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, flexShrink: 0 }}>💰</div>
             <div>
-              <h1 style={{ fontSize: 17, fontWeight: 800, color: "white", marginBottom: 3 }}>Omzet PHI</h1>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <h1 style={{ fontSize: 17, fontWeight: 800, color: "white", marginBottom: 3 }}>Omzet PHI</h1>
+                <button onClick={() => setSourceInfoOpen(true)} title="Dari mana data ini berasal?"
+                  style={{ width: 18, height: 18, borderRadius: "50%", border: "1px solid rgba(255,255,255,0.4)", background: "rgba(255,255,255,0.12)", color: "white", fontSize: 11, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, fontFamily: "inherit", flexShrink: 0 }}>
+                  i
+                </button>
+              </div>
               <p style={{ fontSize: 11, color: "rgba(255,255,255,0.6)" }}>Pareto ADP: omset vs target — {activePeriod ? `periode ${monthLabel(activePeriod)}` : "belum ada data"}</p>
             </div>
           </div>
@@ -520,6 +529,33 @@ export default function OmzetPhiPage() {
             </ResponsiveContainer>
           </div>
         </>
+      )}
+
+      {sourceInfoOpen && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}
+          onClick={() => setSourceInfoOpen(false)}>
+          <div onClick={e => e.stopPropagation()}
+            style={{ background: "var(--surface)", borderRadius: 14, padding: "20px 22px", maxWidth: 480, width: "100%", maxHeight: "80vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "var(--text)" }}>Sumber Data Omzet PHI</h3>
+              <button onClick={() => setSourceInfoOpen(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text3)", fontSize: 20, lineHeight: 1, padding: "0 4px" }}>×</button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 12, color: "var(--text2)", lineHeight: 1.6 }}>
+              <div>
+                <strong style={{ color: "var(--text)" }}>💰 Omset &amp; Target</strong> — ditarik otomatis dari <strong>Ficom</strong> (ficom-phi.mayora.co.id), laporan <code>EDI200001 &quot;EDI OMSET DASHBOARD&quot;</code>. Field <code>nilai_omset</code>/<code>target_omset</code> per ADP (distributor), per bulan.
+              </div>
+              <div>
+                <strong style={{ color: "var(--text)" }}>📱 Ficom Lite — Omset/Target</strong> — pembanding dari aplikasi <strong>Ficom Lite</strong> (dipakai salesman di lapangan), komponen &quot;Monthly STT&quot; (C12). Sumber ini TERPISAH dari EDI di atas — wajar ada selisih kecil (lihat catatan biru di halaman kalau selisihnya muncul).
+              </div>
+              <div>
+                <strong style={{ color: "var(--text)" }}>🔄 Cara data ter-update</strong> — belum ada jadwal otomatis (cron), harus di-trigger manual lewat tombol &quot;Sync Hari Ini&quot; (bulan berjalan) atau &quot;Tarik Histori dari Ficom&quot; (Januari s/d bulan ini, sekuensial per bulan).
+              </div>
+              <div style={{ background: "var(--surface2)", borderRadius: 8, padding: "8px 10px", fontSize: 11, color: "var(--text3)" }}>
+                Data yang lagi ditampilkan: <strong>{activeRows.length} ADP</strong> untuk periode <strong>{activePeriod ? monthLabel(activePeriod) : "-"}</strong>, terakhir sync {activeRows[0] ? new Date(activeRows[0].synced_at).toLocaleString("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "-"}.
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
