@@ -81,6 +81,22 @@ const ADOP_CATEGORIES: { key: string; label: string; match: (v: string) => boole
 // bukan 2 kolom terpisah yang kehilangan hubungannya.
 const ADOP_PREVIEW_COLS = ["KPI", "Request", "Doc. Ref.", "Status Dev", "Deadline", "Submit Sprint", "Review Sprint", "Dev Sprint", "Test Sprint", "PIC Apps", "PIC BR"]
 
+// "Semua Dokumen" punya PALING BANYAK kolom dari semua tab (25+, lihat
+// screenshot user) — table ini union dari banyak field yang dipakai page
+// lain juga, sebelumnya SEMUA ditampilin apa adanya (collectColumns),
+// bikin tabel kepanjangan ke samping & capek dibaca (dikeluhin user).
+// Dipersempit ke SET yang diminta user: identitas dokumen, status,
+// kepemilikan (PIC), & scoring. Kolom teks panjang (Description, Migration
+// Ref dkk) SENGAJA dibuang dari preview (bikin baris jadi tinggi banget
+// kalau ditampilin penuh) — detail lengkapnya tetap bisa dicari lewat
+// search box di atas tabel (match ke SEMUA kolom asli, bukan cuma yang
+// di-preview).
+const SEMUA_DOKUMEN_PREVIEW_COLS = [
+  "Doc. No.", "Doc. Name", "Status Dev", "Status Project", "Project",
+  "BR PIC", "Dev PIC", "Release", "Year Done",
+  "Testing PIC 1", "Bobot Testing PIC 1", "Testing PIC 2", "Bobot Testing PIC 2",
+]
+
 // Cocokin `desired` (nama kolom yang KITA mau, longgar lewat normKey) ke
 // nama kolom ASLI yang beneran ada di `rows` — biar DynamicTable (yang
 // butuh key PERSIS, bukan normalized) tetap dapet key yang valid. Kolom
@@ -484,10 +500,13 @@ function DynamicTable({ rows, columns, driveLookup, driveLookupCol }: {
           </tr>
         </thead>
         <tbody>
-          {pageRows.map(r => {
+          {pageRows.map((r, idx) => {
             const driveFile = driveLookup ? driveLookup(r) : null
             return (
-              <tr key={r.id} style={{ borderBottom: "1px solid var(--border)" }}>
+              // Zebra striping (warna selang-seling) — tabel lebar banyak
+              // kolom (mis. Semua Dokumen) gampang "nyasar" bacanya antar
+              // baris tanpa ini, apalagi abis dikurasi masih 10+ kolom.
+              <tr key={r.id} style={{ borderBottom: "1px solid var(--border)", background: idx % 2 === 1 ? "var(--surface2)" : "transparent" }}>
                 {columns.map(c => {
                   const raw = r.values?.[c]
                   const rawText = fmtCell(raw)
@@ -501,7 +520,14 @@ function DynamicTable({ rows, columns, driveLookup, driveLookupCol }: {
                   }
                   return (
                     <td key={c} style={{ padding: "7px 10px", color: "var(--text2)", whiteSpace: "nowrap" }}>
-                      {rawText}
+                      {/* Teks panjang (mis. nama dokumen/deskripsi) dipotong
+                          ellipsis + full text lewat title (hover) — dulu
+                          nongol penuh bikin tabel melebar liar ke samping,
+                          keluhan user "panjang banget yang dibaca". */}
+                      <span title={rawText.length > 40 ? rawText : undefined}
+                        style={{ display: "inline-block", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "middle" }}>
+                        {rawText}
+                      </span>
                       {driveLookupCol && normKey(c) === normKey(driveLookupCol) && driveFile && <DriveLinkIcon file={driveFile} />}
                     </td>
                   )
@@ -852,6 +878,11 @@ export default function CodaPage() {
   const error = errorByTab[activeTab]
 
   const columns = collectColumns(rows)
+  // Kolom yang DITAMPILIN di tabel Semua Dokumen (kurasi, lihat
+  // SEMUA_DOKUMEN_PREVIEW_COLS) — BEDA dari `columns` di atas yang tetap
+  // dipakai apa adanya buat search box (biar tetap bisa ketemu dokumen
+  // lewat kata di kolom yang nggak ditampilin, mis. Description).
+  const { found: docFoundCols, missing: docMissingColumns } = activeTab === "semua-dokumen" ? resolveColumns(rows, SEMUA_DOKUMEN_PREVIEW_COLS) : { found: [], missing: [] }
 
   // Khusus tab Plan Pilot: SATU tabel isi semua baris (grouping by
   // User/User Request DIBUANG, lihat catatan di PLAN_PILOT_PREVIEW_COLS),
@@ -1145,10 +1176,12 @@ export default function CodaPage() {
         </>
       ) : !error && (() => {
         const q = docSearch.trim().toLowerCase()
+        // Search tetap jalan ke SEMUA kolom asli (`columns`, bukan
+        // `docFoundCols` yang udah dikurasi) — biar tetap ketemu dokumen
+        // lewat kata di kolom yang nggak ditampilin (mis. Description).
         const searchedRows = q
           ? rows.filter(r => columns.some(c => fmtCell(r.values?.[c]).toLowerCase().includes(q)))
           : rows
-        const statusCol = columns.find(isStatusColumn)
 
         // Section "Scoring belum diisi" (diminta user) — row dianggap
         // "punya gap" kalau BR PIC-nya Christian Kevin DAN salah satu
@@ -1175,7 +1208,7 @@ export default function CodaPage() {
                     const b2 = getFieldValue(r.values, "bobot testing PIC 2")
                     return (
                       <div key={r.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--surface)", borderRadius: 8, padding: "8px 10px", fontSize: 11.5 }}>
-                        <span style={{ color: "var(--text)", fontWeight: 600 }}>{r.name || getFieldValue(r.values, columns[0]) || "(tanpa nama)"}</span>
+                        <span style={{ color: "var(--text)", fontWeight: 600 }}>{r.name || getFieldValue(r.values, "Doc. Name") || getFieldValue(r.values, "Doc. No.") || "(tanpa nama)"}</span>
                         <span style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                           {!b1 && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#FEE2E2", color: "#991B1B", fontWeight: 700, fontSize: 10 }}>PIC 1 belum</span>}
                           {!b2 && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#FEE2E2", color: "#991B1B", fontWeight: 700, fontSize: 10 }}>PIC 2 belum</span>}
@@ -1193,10 +1226,16 @@ export default function CodaPage() {
                 style={{ width: "100%", padding: "8px 10px 8px 32px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text)", fontSize: 12, fontFamily: "inherit" }} />
             </div>
 
-            <StatTileRow total={searchedRows.length} statusValues={statusCol ? searchedRows.map(r => fmtCell(r.values?.[statusCol])) : undefined} />
+            <StatTileRow total={searchedRows.length} statusValues={searchedRows.map(r => getFieldValue(r.values, "Status Dev"))} />
+
+            {docMissingColumns.length > 0 && (
+              <p style={{ fontSize: 10, color: "#92400E", background: "#FEF3C7", borderRadius: 8, padding: "6px 10px" }}>
+                Kolom nggak ketemu di data: {docMissingColumns.join(", ")} — kemungkinan nama aslinya beda di table &quot;{tab.label}&quot;.
+              </p>
+            )}
 
             <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
-              <DynamicTable rows={searchedRows} columns={columns} />
+              <DynamicTable rows={searchedRows} columns={docFoundCols} />
             </div>
           </>
         )
