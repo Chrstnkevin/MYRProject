@@ -21,32 +21,16 @@ import { isoWeekInfo, isoWeekStart, parseYearWeek } from "@/lib/isoWeek"
 import { detectCompanies, findDriveFileForDoc, type DriveFile } from "@/lib/docMatch"
 import type { DocRow as ReportDocRow, SubdistRow as ReportSubdistRow, PlanPilotReportData } from "@/lib/planPilotExcelTemplate"
 
-interface CodaDocItem { id: string; name: string }
-interface CodaTableItem { id: string; name: string; tableType?: string; rowCount?: number; parentTable?: { id: string; name?: string } }
 interface CodaRowItem { id: string; name?: string; values: Record<string, unknown> }
-// tableRowCount = rowCount yang DILAPORKAN Coda sendiri buat table ini
-// (metadata, bukan hasil fetch /rows kita) — dipakai buat diagnostik:
-// kalau beda jauh dari rows.length yang kebaca, berarti ada masalah
-// pagination/cache; kalau SAMA tapi user lihat lebih banyak di browser
-// Coda, berarti table yang ketemu BUKAN yang dimaksud (salah match, atau
-// yang dilihat user di Coda itu View lain/table lain).
-// viaViewName: kalau keisi, berarti kita REDIRECT dari sebuah View ke
-// base table aslinya (lewat parentTable) — soalnya View (mis. "ADOP
-// BACKLOG") bisa punya filter kontrol "per-user" yang nggak pernah
-// match versi token API kita walau user udah ubah di browser-nya
-// sendiri; base table nggak kena filter apapun jadi aman dibaca apa
-// adanya. tableName di sini jadi nama BASE TABLE-nya, bukan View-nya.
-interface TableLocation { docId: string; docName: string; tableId: string; tableName: string; tableType?: string; tableRowCount?: number; viaViewName?: string }
 
-// richValues: minta rows TANPA valueFormat=simple (lihat catatan di
-// rows/route.ts) — dibutuhin ADOP biar kolom multi-value (Doc. Ref.,
-// Status Dev) tetep array asli, nggak digabung jadi 1 string koma.
-// pageNameHint: dipakai kalau `matcher` bisa cocok ke LEBIH DARI 1
-// table (mis. "semua-dokumen" cocok ke "List Monitoring 2/4/5/6/7/10/
-// dst") — disambiguasi dengan ngecek page INDUK tiap table kandidat
-// (field `parent.name` dari Coda, cuma kebaca lewat endpoint detail
-// satuan) dan ambil yang page-nya mengandung teks ini (case-insensitive).
-interface TabDef { key: string; label: string; matcher: (name: string) => boolean; richValues?: boolean; pageNameHint?: string }
+// Resolusi Doc/Table (nyari docId/tableId yang cocok `matcher`,
+// disambiguasi lewat `pageNameHint` kalau perlu) sekarang dikerjakan
+// SERVER-SIDE sekali per sync (lihat src/lib/superhumanSync.ts),
+// bukan di halaman ini lagi — halaman cuma baca hasil cache-nya dari
+// Supabase lewat /api/superhuman-cache. `matcher`/`pageNameHint` di
+// bawah ini HARUS tetap sinkron manual sama SUPERHUMAN_TABLES di
+// superhumanSync.ts.
+interface TabDef { key: string; label: string; matcher: (name: string) => boolean; pageNameHint?: string }
 
 // Nama table dicocokkan longgar (bukan exact match ketat) biar tetep
 // jalan walau ada sedikit variasi penamaan di Coda-nya nanti.
@@ -304,6 +288,21 @@ function getFieldValue(values: Record<string, unknown>, fieldName: string): stri
   return ""
 }
 
+// Dot hijau + "X menit lalu" di toolbar tiap tab — nunjukin data ini
+// dari cache (disinkron scheduler), bukan live, biar jelas kapan
+// terakhir update-nya (dataviz: tetap informatif walau cuma teks kecil).
+function formatRelativeSync(iso: string | null): string {
+  if (!iso) return "Belum pernah disinkron"
+  const diffMs = Date.now() - new Date(iso).getTime()
+  const min = Math.floor(diffMs / 60_000)
+  if (min < 1) return "Disinkron baru saja"
+  if (min < 60) return `Disinkron ${min} menit lalu`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `Disinkron ${hr} jam lalu`
+  const day = Math.floor(hr / 24)
+  return `Disinkron ${day} hari lalu`
+}
+
 function collectColumns(rows: CodaRowItem[]): string[] {
   const columns: string[] = []
   const seen = new Set<string>()
@@ -411,10 +410,21 @@ function DynamicTable({ rows, columns, driveLookup, driveLookupCol }: {
 }) {
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<SortDir>("asc")
+  // SEBELUMNYA render SEMUA baris sekaligus ke DOM — table "Semua
+  // Dokumen" (ribuan baris x puluhan kolom, nggak dikurasi kayak Plan
+  // Pilot/ADOP) bikin browser unresponsive (dilaporin user). Pagination
+  // 100 baris/halaman di sisi render (BUKAN re-fetch — datanya udah
+  // semua ada di `rows`, cuma yang di-DOM-kan dibatasi).
+  const PAGE_SIZE = 100
+  const [page, setPage] = useState(0)
+  useEffect(() => { setPage(0) }, [rows])
   if (rows.length === 0) return <p style={{ fontSize: 12, color: "var(--text3)", padding: 20 }}>Nggak ada data.</p>
   const sortedRows = sortByColumn(rows, sortCol, sortDir)
-  const onSort = (c: string) => { if (sortCol === c) setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol(c); setSortDir("asc") } }
+  const totalPages = Math.max(1, Math.ceil(sortedRows.length / PAGE_SIZE))
+  const pageRows = sortedRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const onSort = (c: string) => { if (sortCol === c) setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol(c); setSortDir("asc") }; setPage(0) }
   return (
+    <div>
     <div style={{ overflowX: "auto" }}>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
         <thead>
@@ -423,7 +433,7 @@ function DynamicTable({ rows, columns, driveLookup, driveLookupCol }: {
           </tr>
         </thead>
         <tbody>
-          {sortedRows.map(r => {
+          {pageRows.map(r => {
             const driveFile = driveLookup ? driveLookup(r) : null
             return (
               <tr key={r.id} style={{ borderBottom: "1px solid var(--border)" }}>
@@ -450,6 +460,16 @@ function DynamicTable({ rows, columns, driveLookup, driveLookupCol }: {
           })}
         </tbody>
       </table>
+    </div>
+    {totalPages > 1 && (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginTop: 10 }}>
+        <button onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0}
+          style={{ padding: "6px 12px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--surface2)", color: page === 0 ? "var(--text3)" : "var(--text)", cursor: page === 0 ? "not-allowed" : "pointer", fontSize: 12, fontFamily: "inherit" }}>‹ Prev</button>
+        <span style={{ fontSize: 12, color: "var(--text3)" }}>Halaman {page + 1} dari {totalPages} ({sortedRows.length.toLocaleString("id-ID")} baris)</span>
+        <button onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))} disabled={page >= totalPages - 1}
+          style={{ padding: "6px 12px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--surface2)", color: page >= totalPages - 1 ? "var(--text3)" : "var(--text)", cursor: page >= totalPages - 1 ? "not-allowed" : "pointer", fontSize: 12, fontFamily: "inherit" }}>Next ›</button>
+      </div>
+    )}
     </div>
   )
 }
@@ -688,98 +708,11 @@ function MultiSelectDropdown({ label, options, selected, onChange }: { label: st
   )
 }
 
-// Doc ID diekstrak dari link yang user kasih:
-// https://docs.superhuman.com/d/_dRt3S4eDoOn/Monitoring-Pilot_su3Vv_nP...
-// — "_d" itu penanda path di URL Coda/Superhuman Docs, BUKAN bagian dari
-// ID-nya sendiri, jadi ID aslinya "Rt3S4eDoOn" (10 karakter, format
-// standar doc ID Coda). "Plan Pilot" & "List Monitoring" dikonfirmasi
-// user SAMA-SAMA ada di doc ini. Dicoba DULUAN biar nggak ambigu kalau
-// kebetulan ada table lain yang namanya sama persis di doc yang beda
-// (ini beneran kejadian — "Plan Pilot" sempat ketemu duluan di doc
-// "Global System Support..." yang bukan dimaksud user). Tetap ada
-// fallback nyari ke semua doc kalau ID ini ternyata salah/doc-nya pindah.
-const KNOWN_DOC_ID = "Rt3S4eDoOn"
-
-// Kalau match-nya View dan punya parentTable, pakai base table-nya
-// (lihat catatan viaViewName di TableLocation soal kenapa). parentTable
-// CUMA kebaca lewat endpoint detail satuan (/table-detail), BUKAN lewat
-// endpoint list (/tables) — ketauan dari raw response GET-single-table
-// yang user kasih: field itu ada di sana, tapi di endpoint list semua
-// field begini kosong ("—") buat SEMUA table, bukan cuma ADOP BACKLOG.
-async function resolveLocation(docId: string, docName: string, match: CodaTableItem, fresh: boolean): Promise<TableLocation> {
-  if (match.tableType === "view") {
-    const detailRes = await fetch(`/api/superhuman-docs/table-detail?docId=${encodeURIComponent(docId)}&tableId=${encodeURIComponent(match.id)}${fresh ? "&fresh=1" : ""}`).then(r => r.json())
-    const parentTable = detailRes?.parentTable as { id?: string; name?: string } | undefined
-    if (parentTable?.id) {
-      return {
-        docId, docName,
-        tableId: parentTable.id,
-        tableName: parentTable.name || parentTable.id,
-        viaViewName: match.name,
-      }
-    }
-  }
-  return { docId, docName, tableId: match.id, tableName: match.name, tableType: match.tableType, tableRowCount: match.rowCount }
-}
-
-// Fetch parent page suatu table (cuma kebaca lewat endpoint detail
-// satuan, bukan /tables list) — dipakai buat disambiguasi kalau
-// `matcher` cocok ke lebih dari 1 table.
-async function pageNameOfTable(docId: string, tableId: string): Promise<string> {
-  try {
-    const res = await fetch(`/api/superhuman-docs/table-detail?docId=${encodeURIComponent(docId)}&tableId=${encodeURIComponent(tableId)}`).then(r => r.json())
-    return (res?.parent?.name as string | undefined) || ""
-  } catch {
-    return ""
-  }
-}
-
-// Dari SEMUA kandidat yang cocok matcher, pilih satu: kalau cuma 1
-// kandidat ya itu aja (nggak perlu cek apa-apa lagi, hemat request);
-// kalau lebih dari 1, cek page induk tiap kandidat SATU-SATU, ambil
-// yang page-nya mengandung `pageNameHint`. Nggak ketemu yang cocok ->
-// fallback ke kandidat pertama (lebih baik salah satu daripada error).
-async function pickBestMatch(docId: string, candidates: CodaTableItem[], pageNameHint?: string): Promise<CodaTableItem | null> {
-  if (candidates.length === 0) return null
-  if (candidates.length === 1 || !pageNameHint) return candidates[0]
-  for (const c of candidates) {
-    const pageName = await pageNameOfTable(docId, c.id)
-    if (pageName.toLowerCase().includes(pageNameHint.toLowerCase())) return c
-  }
-  return candidates[0]
-}
-
-async function findTable(matcher: (name: string) => boolean, fresh = false, pageNameHint?: string): Promise<TableLocation | null> {
-  const f = fresh ? "&fresh=1" : ""
-  const docsRes = await fetch(`/api/superhuman-docs/docs${fresh ? "?fresh=1" : ""}`).then(r => r.json())
-  if (docsRes.error) throw new Error(docsRes.error)
-  const allDocs = (docsRes.items || []) as CodaDocItem[]
-
-  const knownDoc = allDocs.find(d => d.id === KNOWN_DOC_ID)
-  if (knownDoc) {
-    const tablesRes = await fetch(`/api/superhuman-docs/tables?docId=${encodeURIComponent(knownDoc.id)}${f}`).then(r => r.json())
-    if (!tablesRes.error) {
-      const candidates = ((tablesRes.items || []) as CodaTableItem[]).filter(t => matcher(t.name))
-      const match = await pickBestMatch(knownDoc.id, candidates, pageNameHint)
-      if (match) return resolveLocation(knownDoc.id, knownDoc.name, match, fresh)
-    }
-  }
-
-  for (const d of allDocs) {
-    if (d.id === KNOWN_DOC_ID) continue
-    const tablesRes = await fetch(`/api/superhuman-docs/tables?docId=${encodeURIComponent(d.id)}${f}`).then(r => r.json())
-    if (tablesRes.error) continue
-    const candidates = ((tablesRes.items || []) as CodaTableItem[]).filter(t => matcher(t.name))
-    const match = await pickBestMatch(d.id, candidates, pageNameHint)
-    if (match) return resolveLocation(d.id, d.name, match, fresh)
-  }
-  return null
-}
 
 export default function CodaPage() {
   const [activeTab, setActiveTab] = useState(TABS[0].key)
-  const [located, setLocated] = useState<Record<string, TableLocation | null>>({})
   const [rowsByTab, setRowsByTab] = useState<Record<string, CodaRowItem[]>>({})
+  const [lastSyncedByTab, setLastSyncedByTab] = useState<Record<string, string | null>>({})
   const [loading, setLoading] = useState<Record<string, boolean>>({})
   const [errorByTab, setErrorByTab] = useState<Record<string, string>>({})
   // Filter dropdown "Plan Pilot" — "" = semua, nggak difilter.
@@ -825,21 +758,31 @@ export default function CodaPage() {
 
   useEffect(() => { loadTab(activeTab) }, [activeTab]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Data dibaca dari cache Supabase (/api/superhuman-cache), DIISI
+  // terjadwal lewat cron ke /api/superhuman-sync (lihat
+  // src/lib/superhumanSync.ts) — bukan live-query ke Coda lagi tiap
+  // buka halaman (dulu lambat, apalagi Plan Pilot ~9900 baris perlu
+  // ~10 round-trip sequential ke Coda). `force` (tombol Refresh) masih
+  // bisa minta sync ulang SEKARANG JUGA buat 1 table ini aja, baru
+  // reload dari cache.
   async function loadTab(tabKey: string, force = false) {
     if (!force && (rowsByTab[tabKey] || loading[tabKey])) return
-    const tab = TABS.find(t => t.key === tabKey)!
     setLoading(l => ({ ...l, [tabKey]: true }))
     setErrorByTab(er => ({ ...er, [tabKey]: "" }))
     try {
-      let loc = located[tabKey]
-      if (!loc || force) {
-        loc = await findTable(tab.matcher, force, tab.pageNameHint)
-        if (!loc) throw new Error(`Table buat "${tab.label}" nggak ketemu di Doc manapun yang kebaca token ini — cek apakah token SUPERHUMAN_DOCS_API_TOKEN sudah bisa akses doc yang bersangkutan.`)
-        setLocated(l => ({ ...l, [tabKey]: loc }))
+      if (force) {
+        const syncRes = await fetch("/api/superhuman-sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ table: tabKey }),
+        }).then(r => r.json())
+        const syncErr = syncRes?.results?.[tabKey]?.error
+        if (syncErr) throw new Error(syncErr)
       }
-      const res = await fetch(`/api/superhuman-docs/rows?docId=${encodeURIComponent(loc.docId)}&tableId=${encodeURIComponent(loc.tableId)}${force ? "&fresh=1" : ""}${tab.richValues ? "&simple=0" : ""}`).then(r => r.json())
+      const res = await fetch(`/api/superhuman-cache?table=${encodeURIComponent(tabKey)}`).then(r => r.json())
       if (res.error) throw new Error(res.error)
       setRowsByTab(r => ({ ...r, [tabKey]: res.items || [] }))
+      setLastSyncedByTab(s => ({ ...s, [tabKey]: res.lastSyncedAt || null }))
     } catch (e) {
       setErrorByTab(er => ({ ...er, [tabKey]: e instanceof Error ? e.message : String(e) }))
     }
@@ -848,7 +791,7 @@ export default function CodaPage() {
 
   const tab = TABS.find(t => t.key === activeTab)!
   const rows = rowsByTab[activeTab] || []
-  const loc = located[activeTab]
+  const lastSyncedAt = lastSyncedByTab[activeTab] || null
   const isLoading = loading[activeTab]
   const error = errorByTab[activeTab]
 
@@ -1014,7 +957,12 @@ export default function CodaPage() {
         ))}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <span style={{ fontSize: 11, color: "var(--text3)", display: "flex", alignItems: "center", gap: 5 }}>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: lastSyncedAt ? "#16A34A" : "var(--border)", flexShrink: 0 }} />
+          {rows.length > 0 ? `${rows.length.toLocaleString("id-ID")} baris · ` : ""}
+          {formatRelativeSync(lastSyncedAt)}
+        </span>
         <button onClick={() => loadTab(activeTab, true)} disabled={isLoading}
           style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface2)", cursor: "pointer", fontSize: 11, color: "var(--text2)", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5 }}>
           {isLoading ? <Loader2 size={12} style={{ animation: "spin 0.8s linear infinite" }} /> : <RefreshCw size={12} />} Refresh
@@ -1056,7 +1004,7 @@ export default function CodaPage() {
 
           {planPilotMissingColumns.length > 0 && (
             <p style={{ fontSize: 10, color: "#92400E", background: "#FEF3C7", borderRadius: 8, padding: "6px 10px" }}>
-              Kolom nggak ketemu di data: {planPilotMissingColumns.join(", ")} — kemungkinan nama aslinya beda di table &quot;{loc?.tableName}&quot;.
+              Kolom nggak ketemu di data: {planPilotMissingColumns.join(", ")} — kemungkinan nama aslinya beda di table &quot;{tab.label}&quot;.
             </p>
           )}
 
@@ -1106,7 +1054,7 @@ export default function CodaPage() {
 
           {adopMissingColumns.length > 0 && (
             <p style={{ fontSize: 10, color: "#92400E", background: "#FEF3C7", borderRadius: 8, padding: "6px 10px" }}>
-              Kolom nggak ketemu di data: {adopMissingColumns.join(", ")} — kemungkinan nama aslinya beda di table &quot;{loc?.tableName}&quot;.
+              Kolom nggak ketemu di data: {adopMissingColumns.join(", ")} — kemungkinan nama aslinya beda di table &quot;{tab.label}&quot;.
               <br />Kolom yang BENERAN ada di data ini: {adopAllColumns.join(", ") || "(nggak ada baris)"}
             </p>
           )}

@@ -48,13 +48,8 @@ async function fetchSuperhumanDocsUrl<T>(url: string): Promise<T> {
   let res: Response
   try {
     // cache: "no-store" WAJIB — tanpa ini Next.js nge-cache fetch() server
-    // ini SENDIRI secara default (terpisah dari cache kita sendiri di
-    // withSuperhumanDocsCache), nggak ada TTL otomatis. Ini kemungkinan
-    // besar PENYEBAB ASLI kenapa tombol Refresh di tab ADOP sempat
-    // kelihatan "nggak ngaruh" (data lama ke-serve dari cache Next.js,
-    // bukan beneran nembus ke Coda). Sekarang satu-satunya lapisan cache
-    // yang ada cuma withSuperhumanDocsCache, yang bisa di-bypass jelas
-    // lewat fresh=1.
+    // ini SENDIRI secara default, nggak ada TTL otomatis, jadi tiap sync
+    // terjadwal (src/lib/superhumanSync.ts) bisa ke-serve data basi.
     res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal: controller.signal, cache: "no-store" })
   } catch (e) {
     if (e instanceof Error && e.name === "AbortError") {
@@ -73,25 +68,6 @@ async function fetchSuperhumanDocsUrl<T>(url: string): Promise<T> {
     throw new SuperhumanDocsError(`Superhuman Docs API error (HTTP ${res.status}): ${body.slice(0, 300)}`)
   }
   return res.json() as Promise<T>
-}
-
-// Cache in-memory sederhana per-instance server (TTL, bukan persistent —
-// reset kalau cold start/instance baru) — dipakai buat ngurangin keluhan
-// "lamaa" pas buka tab yang sama berkali-kali dalam rentang waktu deket
-// (docs/tables jarang berubah, rows juga nggak realtime-critical buat
-// dashboard monitoring ini). Lewat `fresh=true` buat BYPASS cache (dipakai
-// tombol Refresh di UI).
-const memCache = new Map<string, { data: unknown; expires: number }>()
-
-export async function withSuperhumanDocsCache<T>(key: string, ttlMs: number, fresh: boolean, fn: () => Promise<T>): Promise<T> {
-  const now = Date.now()
-  if (!fresh) {
-    const hit = memCache.get(key)
-    if (hit && hit.expires > now) return hit.data as T
-  }
-  const data = await fn()
-  memCache.set(key, { data, expires: now + ttlMs })
-  return data
 }
 
 interface PagedList<T> { items: T[]; nextPageToken?: string; nextPageLink?: string }
