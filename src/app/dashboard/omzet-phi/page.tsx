@@ -408,7 +408,7 @@ export default function OmzetPhiPage() {
               <span style={{ animation: syncing ? "spin 0.8s linear infinite" : "none", display: "inline-block" }}>⚡</span> {syncing ? "Sync..." : "Sync Hari Ini"}
             </button>
             <button onClick={handleBackfill} disabled={backfilling}
-              title="Tarik histori Januari s/d bulan ini dari Ficom (sekuensial, bisa lama)"
+              title="Tarik histori Januari tahun lalu s/d bulan ini dari Ficom (~2 tahun, sekuensial — bisa beberapa menit)"
               style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.25)", background: backfilling ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.18)", cursor: backfilling ? "not-allowed" : "pointer", fontSize: 11, fontWeight: 700, color: "white", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5 }}>
               <span style={{ animation: backfilling ? "spin 0.8s linear infinite" : "none", display: "inline-block" }}>📜</span> {backfilling ? "Tarik histori..." : "Tarik Histori dari Ficom"}
             </button>
@@ -669,7 +669,16 @@ export default function OmzetPhiPage() {
               <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "10px 12px" }}>
                 <div style={{ fontSize: 9, color: "var(--text3)", fontWeight: 600, marginBottom: 4 }}>Omset {activeYearlyYear - 1} → {activeYearlyYear}</div>
                 <div style={{ fontSize: 14, fontWeight: 800, color: "var(--text)" }}>{fmtPeso(yearlySttPrevTotal)} → {fmtPeso(yearlySttCurrentTotal)}</div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: yearlyGrowthNasional >= 0 ? "#16A34A" : "#DC2626" }}>{yearlyGrowthNasional >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(yearlyGrowthNasional))} YoY</div>
+                {/* yearlySttPrevTotal 0 BUKAN berarti omset tahun lalu
+                    beneran nol — paling sering karena data tahun lalu
+                    belum pernah ditarik ("Tarik Histori" belum dijalankan
+                    sejak diperluas ke 2 tahun). Dibedakan jelas dari "0%
+                    growth" asli biar nggak menyesatkan (dilaporin user). */}
+                {yearlySttPrevTotal > 0 ? (
+                  <div style={{ fontSize: 11, fontWeight: 700, color: yearlyGrowthNasional >= 0 ? "#16A34A" : "#DC2626" }}>{yearlyGrowthNasional >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(yearlyGrowthNasional))} YoY</div>
+                ) : (
+                  <div style={{ fontSize: 10, color: "var(--text3)" }}>Belum ada data {activeYearlyYear - 1} — jalankan &quot;Tarik Histori dari Ficom&quot;</div>
+                )}
               </div>
               <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}>
                 <Gauge pct={yearlyAchNasional} color={yearlyAchNasional >= 100 ? "#16A34A" : "#DC2626"} size={44} />
@@ -678,15 +687,25 @@ export default function OmzetPhiPage() {
                   <div style={{ fontSize: 10, color: "var(--text3)" }}>vs Target {fmtPeso(yearlyTargetTotal)}</div>
                 </div>
               </div>
-              <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "6px 12px", display: "flex", alignItems: "center" }}>
-                <ResponsiveContainer width="100%" height={64}>
-                  <PieChart>
-                    <Pie data={yearlyAchPieData} dataKey="value" nameKey="name" innerRadius={18} outerRadius={28} paddingAngle={2}>
-                      {yearlyAchPieData.map((d, i) => <Cell key={i} fill={d.color} />)}
-                    </Pie>
-                    <Tooltip formatter={(v: number, n: string) => [`${v} ADP`, n]} />
-                  </PieChart>
-                </ResponsiveContainer>
+              <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "6px 12px", display: "flex", alignItems: "center", gap: 8 }}>
+                {/* Donut-nya sengaja diperbesar + dikasih label angka di
+                    tengah — rasio 2 vs 83 bikin irisan hijau nyaris nggak
+                    kelihatan kalau cuma mengandalkan warna (dilaporin
+                    user "susah dibaca"), jadi angka persisnya DITARUH di
+                    tengah lingkaran, bukan cuma warna doang. */}
+                <div style={{ position: "relative", width: 64, height: 64, flexShrink: 0 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={yearlyAchPieData} dataKey="value" nameKey="name" innerRadius={20} outerRadius={32} paddingAngle={2} startAngle={90} endAngle={-270}>
+                        {yearlyAchPieData.map((d, i) => <Cell key={i} fill={d.color} />)}
+                      </Pie>
+                      <Tooltip formatter={(v: number, n: string) => [`${v} ADP`, n]} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 800, color: "#16A34A", pointerEvents: "none" }}>
+                    {yearlyAchComputed.length > 0 ? `${Math.round((yearlyAchMetCount / yearlyAchComputed.length) * 100)}%` : "-"}
+                  </div>
+                </div>
                 <div style={{ fontSize: 10, color: "var(--text3)", whiteSpace: "nowrap" }}>
                   <strong style={{ color: "#16A34A" }}>{yearlyAchMetCount}</strong> tercapai ·{" "}
                   <strong style={{ color: "#DC2626" }}>{yearlyAchComputed.length - yearlyAchMetCount}</strong> belum
@@ -751,7 +770,7 @@ export default function OmzetPhiPage() {
                 <strong style={{ color: "var(--text)" }}>📱 Ficom Lite — Omset/Target</strong> — pembanding dari aplikasi <strong>Ficom Lite</strong> (dipakai salesman di lapangan), komponen &quot;Monthly STT&quot; (C12). Sumber ini TERPISAH dari EDI, bukan hasil hitung yang sama — wajar ada selisih kecil (di bawah ~5-10% masih dianggap &quot;cocok&quot;, kalau melebar jauh baru perlu dicurigai ada masalah data).
               </div>
               <div>
-                <strong style={{ color: "var(--text)" }}>🔄 Cara data ter-update</strong> — belum ada jadwal otomatis (cron), harus di-trigger manual lewat tombol &quot;Sync Hari Ini&quot; (bulan berjalan) atau &quot;Tarik Histori dari Ficom&quot; (Januari s/d bulan ini).
+                <strong style={{ color: "var(--text)" }}>🔄 Cara data ter-update</strong> — belum ada jadwal otomatis (cron), harus di-trigger manual lewat tombol &quot;Sync Hari Ini&quot; (bulan berjalan) atau &quot;Tarik Histori dari Ficom&quot; (Januari tahun lalu s/d bulan ini, ~2 tahun — dibutuhin buat perbandingan YoY di Ringkasan Tahunan).
               </div>
               <div>
                 <strong style={{ color: "var(--text)" }}>⚠️ Soal data bulan lampau</strong> — hasil &quot;Tarik Histori&quot; didapat dari trik set tanggal cutoff ke akhir bulan itu, belum tervalidasi apakah Ficom beneran menghitung ulang berdasarkan tanggal tsb. Kalau tren bulanan di chart bawah terlihat flat/sama persis tiap bulan, cek manual dulu.
