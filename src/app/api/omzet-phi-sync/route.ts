@@ -198,6 +198,14 @@ async function runSync(backfill: boolean) {
           sd_code: sd.code || null, sd_name: sd.name || null,
           nilai_omset: num(r.nilai_omset), target_omset: num(r.target_omset), perc_omset: num(r.perc),
           nilai_cbcover: num(r.nilai_cbcover), target_cbcover: num(r.target_cbcover), perc_cbcover: num(r.perc_cbcover),
+          // "oa" (Outlet Active?) — ada di respons EDI200001 yang sama
+          // (field mentah sejajar sama cbcover/omset, dikonfirmasi dari
+          // dump Excel "data_fix" user yang kolomnya identik ke field EDI
+          // ini), sebelumnya KELEWAT nggak disimpan. Dipakai buat
+          // "Ringkasan Tahunan" (diminta user, tarik langsung dari EDI
+          // Omzet Dashboard, bukan upload manual).
+          nilai_oa: num(r.oa),
+
           nilai_hhtkpl: num(r.nilai_hhtkpl), target_hhtkpl: num(r.target_hhtkpl), perc_hhtkpl: num(r.perc_hhtkpl),
           nilai_hht: num(r.nilai_hht), target_hht: num(r.target_hht),
           nilai_ipt: num(r.nilai_ipt), target_ipt: num(r.target_ipt),
@@ -231,6 +239,7 @@ async function runSync(backfill: boolean) {
         existing.target_omset = (existing.target_omset || 0) + (row.target_omset || 0)
         existing.nilai_cbcover = (existing.nilai_cbcover || 0) + (row.nilai_cbcover || 0)
         existing.target_cbcover = (existing.target_cbcover || 0) + (row.target_cbcover || 0)
+        existing.nilai_oa = (existing.nilai_oa || 0) + (row.nilai_oa || 0)
         existing.nilai_hhtkpl = (existing.nilai_hhtkpl || 0) + (row.nilai_hhtkpl || 0)
         existing.target_hhtkpl = (existing.target_hhtkpl || 0) + (row.target_hhtkpl || 0)
         existing.nilai_hht = (existing.nilai_hht || 0) + (row.nilai_hht || 0)
