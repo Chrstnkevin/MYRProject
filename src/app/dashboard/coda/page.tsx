@@ -1149,8 +1149,44 @@ export default function CodaPage() {
           ? rows.filter(r => columns.some(c => fmtCell(r.values?.[c]).toLowerCase().includes(q)))
           : rows
         const statusCol = columns.find(isStatusColumn)
+
+        // Section "Scoring belum diisi" (diminta user) — row dianggap
+        // "punya gap" kalau BR PIC-nya Christian Kevin DAN salah satu
+        // (atau keduanya) kolom bobot testing-nya masih kosong. Independen
+        // dari search box di atas (ini ringkasan global, bukan hasil
+        // pencarian) — getFieldValue udah fuzzy-match nama kolom (spasi/
+        // kapitalisasi beda tetap kena), jadi nggak perlu resolveColumns.
+        const scoringGaps = rows.filter(r => {
+          const pic = getFieldValue(r.values, "BR PIC").trim().toLowerCase()
+          if (pic !== "christian kevin") return false
+          return !getFieldValue(r.values, "bobot testing PIC 1") || !getFieldValue(r.values, "bobot testing PIC 2")
+        })
+
         return (
           <>
+            {scoringGaps.length > 0 && (
+              <div style={{ background: "#FEF3C7", border: "1px solid #FDE68A", borderRadius: 12, padding: "14px 16px" }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: "#92400E", marginBottom: 10 }}>
+                  ⚠️ Scoring belum diisi — BR PIC: Christian Kevin ({scoringGaps.length})
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {scoringGaps.map(r => {
+                    const b1 = getFieldValue(r.values, "bobot testing PIC 1")
+                    const b2 = getFieldValue(r.values, "bobot testing PIC 2")
+                    return (
+                      <div key={r.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--surface)", borderRadius: 8, padding: "8px 10px", fontSize: 11.5 }}>
+                        <span style={{ color: "var(--text)", fontWeight: 600 }}>{r.name || getFieldValue(r.values, columns[0]) || "(tanpa nama)"}</span>
+                        <span style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                          {!b1 && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#FEE2E2", color: "#991B1B", fontWeight: 700, fontSize: 10 }}>PIC 1 belum</span>}
+                          {!b2 && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#FEE2E2", color: "#991B1B", fontWeight: 700, fontSize: 10 }}>PIC 2 belum</span>}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
             <div style={{ position: "relative", maxWidth: 360 }}>
               <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text3)" }} />
               <input value={docSearch} onChange={e => setDocSearch(e.target.value)} placeholder="Cari di semua kolom..."
