@@ -8,7 +8,9 @@ import {
   Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell,
 } from "recharts"
 import { supabase } from "@/lib/supabase"
-import { ZONE_LABELS, type ZoneStat } from "@/components/charts/PhilippinesMap3D"
+import { ZONE_LABELS, ZONE_COLORS, type ZoneStat } from "@/components/charts/PhilippinesMap3D"
+
+const ZONES_FOR_MAP = ["GMA", "NOL", "SOL", "VIS", "MIN"] as const
 
 // WebGL (react-three-fiber) nggak bisa di-render di server — WAJIB
 // dynamic import ssr:false, kalau nggak Next.js bakal error pas build
@@ -828,43 +830,68 @@ export default function OmzetPhiPage() {
       </div>
 
       {/* ── Peta 3D Filipina per zona — diminta user, ditaruh paling
-          bawah. Cuma render kalau ada data tahunan (butuh yearlyZoneStats
-          buat tinggi/warna tiap zona). ── */}
+          bawah, layout kanan-kiri (peta kiri, panel info kanan — SELALU
+          ada isi, bukan cuma pas diklik) + background putih/tema (bukan
+          gelap kayak sebelumnya). Cuma render kalau ada data tahunan. ── */}
       {activeYearlyYear && Object.keys(yearlyZoneStats).length > 0 && (
         <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
           <div>
             <h3 style={{ fontSize: 13, fontWeight: 800, color: "var(--text)" }}>🗺️ Peta Omset per Wilayah — {activeYearlyYear}</h3>
-            <p style={{ fontSize: 10, color: "var(--text3)" }}>Tinggi &amp; warna tiap zona ngikutin besar omset-nya — arahkan kursor buat lihat angka, klik buat lihat daftar ADP di wilayah itu.</p>
+            <p style={{ fontSize: 10, color: "var(--text3)" }}>Tinggi zona ngikutin besar omset-nya — arahkan kursor buat lihat angka, klik buat lihat detail.</p>
           </div>
-          <PhilippinesMap3D zoneStats={yearlyZoneStats} selectedZone={selectedMapZone} onSelectZone={setSelectedMapZone} />
-
-          {selectedMapZone && (
-            <div style={{ background: "var(--surface2)", borderRadius: 10, padding: "12px 14px" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{ZONE_LABELS[selectedMapZone]} ({selectedMapZone})</div>
-                <button onClick={() => setSelectedMapZone(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text3)", fontSize: 11 }}>Tutup ×</button>
-              </div>
-              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 11, color: "var(--text2)", marginBottom: 10 }}>
-                <span>Omset: <strong style={{ color: "var(--text)" }}>{fmtPeso(yearlyZoneStats[selectedMapZone].current)}</strong>{yearlyZoneStats[selectedMapZone].prev > 0 && <> (dari {fmtPeso(yearlyZoneStats[selectedMapZone].prev)})</>}</span>
-                {yearlyZoneStats[selectedMapZone].achievement != null && <span>Achievement: <strong style={{ color: yearlyZoneStats[selectedMapZone].achievement! >= 100 ? "#16A34A" : "#DC2626" }}>{fmtPct(yearlyZoneStats[selectedMapZone].achievement!)}</strong></span>}
-                {yearlyZoneStats[selectedMapZone].growth != null && <span>Growth: <strong style={{ color: yearlyZoneStats[selectedMapZone].growth! >= 0 ? "#16A34A" : "#DC2626" }}>{yearlyZoneStats[selectedMapZone].growth! >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(yearlyZoneStats[selectedMapZone].growth!))}</strong></span>}
-                <span>{selectedZoneAdp.length} ADP</span>
-              </div>
-              <div style={{ maxHeight: 220, overflowY: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
-                  <tbody>
-                    {selectedZoneAdp.map((r, i) => (
-                      <tr key={r.distributorId} style={{ borderBottom: "1px solid var(--border)" }}>
-                        <td style={{ padding: "4px 8px", color: "var(--text3)", width: 18 }}>{i + 1}</td>
-                        <td style={{ padding: "4px 8px", color: "var(--text2)" }}>{r.adpName}</td>
-                        <td style={{ padding: "4px 8px", textAlign: "right", fontWeight: 700, color: "#16A34A", whiteSpace: "nowrap" }}>{fmtPeso(r.sttCurrent)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ flex: "2 1 420px", minWidth: 280 }}>
+              <PhilippinesMap3D zoneStats={yearlyZoneStats} selectedZone={selectedMapZone} onSelectZone={setSelectedMapZone} />
             </div>
-          )}
+
+            <div style={{ flex: "1 1 260px", minWidth: 240, background: "var(--surface2)", borderRadius: 10, padding: "12px 14px" }}>
+              {!selectedMapZone ? (
+                <>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 8 }}>Semua Wilayah</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {ZONES_FOR_MAP.filter(z => yearlyZoneStats[z]).map(z => (
+                      <button key={z} onClick={() => setSelectedMapZone(z)}
+                        style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 8px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
+                        <span style={{ width: 9, height: 9, borderRadius: "50%", background: ZONE_COLORS[z], flexShrink: 0 }} />
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", flex: 1 }}>{ZONE_LABELS[z]}</span>
+                        <span style={{ fontSize: 10, color: "var(--text3)" }}>{fmtPeso(yearlyZoneStats[z].current)}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <p style={{ fontSize: 10, color: "var(--text3)", marginTop: 10 }}>Klik salah satu wilayah (di sini atau di peta) buat lihat detail ADP-nya.</p>
+                </>
+              ) : (
+                <>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                    <button onClick={() => setSelectedMapZone(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--accent)", fontSize: 11, fontWeight: 700, padding: 0, fontFamily: "inherit" }}>← Semua Wilayah</button>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: "50%", background: ZONE_COLORS[selectedMapZone] }} />
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)" }}>{ZONE_LABELS[selectedMapZone]}</div>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text2)", marginBottom: 10 }}>
+                    <span>Omset: <strong style={{ color: "var(--text)" }}>{fmtPeso(yearlyZoneStats[selectedMapZone].current)}</strong>{yearlyZoneStats[selectedMapZone].prev > 0 && <> (dari {fmtPeso(yearlyZoneStats[selectedMapZone].prev)})</>}</span>
+                    {yearlyZoneStats[selectedMapZone].achievement != null && <span>Achievement: <strong style={{ color: yearlyZoneStats[selectedMapZone].achievement! >= 100 ? "#16A34A" : "#DC2626" }}>{fmtPct(yearlyZoneStats[selectedMapZone].achievement!)}</strong></span>}
+                    {yearlyZoneStats[selectedMapZone].growth != null && <span>Growth: <strong style={{ color: yearlyZoneStats[selectedMapZone].growth! >= 0 ? "#16A34A" : "#DC2626" }}>{yearlyZoneStats[selectedMapZone].growth! >= 0 ? "▲" : "▼"} {fmtPct(Math.abs(yearlyZoneStats[selectedMapZone].growth!))}</strong></span>}
+                    <span>{selectedZoneAdp.length} ADP</span>
+                  </div>
+                  <div style={{ maxHeight: 220, overflowY: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+                      <tbody>
+                        {selectedZoneAdp.map((r, i) => (
+                          <tr key={r.distributorId} style={{ borderBottom: "1px solid var(--border)" }}>
+                            <td style={{ padding: "4px 6px", color: "var(--text3)", width: 18 }}>{i + 1}</td>
+                            <td style={{ padding: "4px 6px", color: "var(--text2)" }}>{r.adpName}</td>
+                            <td style={{ padding: "4px 6px", textAlign: "right", fontWeight: 700, color: "#16A34A", whiteSpace: "nowrap" }}>{fmtPeso(r.sttCurrent)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

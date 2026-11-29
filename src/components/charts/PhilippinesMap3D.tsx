@@ -7,9 +7,11 @@
 // (MIT license, resolusi rendah/0.1% — sudah cukup buat web, nggak perlu
 // detail pesisir super presisi), DIOLAH jadi src/data/ph_provinces.json
 // via script sekali-jalan (bukan fetch runtime — lebih cepat & nggak
-// bergantung network luar tiap buka halaman). 1 provinsi = 1 entri,
-// semua provinsi dalam 1 zona DIGABUNG jadi SATU mesh (biar hover/klik
-// kerasa 1 wilayah utuh, bukan per-provinsi kecil2).
+// bergantung network luar tiap buka halaman). 1 provinsi = 1 entri, tiap
+// pulau/polygon dalam 1 zona jadi mesh SENDIRI-SENDIRI (bukan 1 mesh buat
+// semua, lihat ZoneMesh) tapi tetap SATU warna & SATU hover/klik per
+// zona — dipisah per-mesh justru buat nentuin tinggi ekstrusi proporsional
+// ke luas tiap pulau (lihat buildZoneShapes).
 //
 // Pemetaan 18 region resmi PSA -> 5 zona Mayora (GMA/NOL/SOL/VIS/MIN)
 // itu ASUMSI saya (GMA=NCR aja, NOL=Luzon Utara+CAR, SOL=CALABARZON+
@@ -31,7 +33,7 @@ export interface ZoneStat { current: number; prev: number; growth: number | null
 export const ZONE_LABELS: Record<string, string> = {
   GMA: "Greater Manila Area", NOL: "North Luzon", SOL: "South Luzon", VIS: "Visayas", MIN: "Mindanao",
 }
-const ZONE_COLORS: Record<string, string> = {
+export const ZONE_COLORS: Record<string, string> = {
   GMA: "#16A34A", NOL: "#0369A1", SOL: "#7C3AED", VIS: "#DC2626", MIN: "#F59E0B",
 }
 const ZONES = ["GMA", "NOL", "SOL", "VIS", "MIN"] as const
@@ -50,46 +52,80 @@ function centroidOf(points: [number, number][]): [number, number] {
   return [sx / points.length, sy / points.length]
 }
 
-function buildZoneShapes(zone: string): THREE.Shape[] {
+// Shoelace formula — luas poligon dari titik-titiknya (dipakai nentuin
+// tinggi ekstrusi proporsional per pulau, lihat catatan di buildZoneShapes).
+function polygonArea(points: [number, number][]): number {
+  let a = 0
+  for (let i = 0; i < points.length; i++) {
+    const [x1, y1] = points[i]
+    const [x2, y2] = points[(i + 1) % points.length]
+    a += x1 * y2 - x2 * y1
+  }
+  return Math.abs(a) / 2
+}
+
+interface ZoneShape { shape: THREE.Shape; area: number }
+
+function buildZoneShapes(zone: string): ZoneShape[] {
   const scale = ZONE_DISPLAY_SCALE[zone] || 1
   const zoneProvinces = PROVINCES.filter(p => p.zone === zone)
   const allPoints = zoneProvinces.flatMap(p => p.polygons.flatMap(poly => poly.flatMap(ring => ring as [number, number][])))
   const [cx, cy] = scale !== 1 ? centroidOf(allPoints) : [0, 0]
   const adj = ([x, y]: [number, number]): [number, number] => scale === 1 ? [x, y] : [cx + (x - cx) * scale, cy + (y - cy) * scale]
 
-  const shapes: THREE.Shape[] = []
+  const result: ZoneShape[] = []
   for (const prov of zoneProvinces) {
     for (const polygon of prov.polygons) {
       const [outer, ...holes] = polygon
-      const shape = new THREE.Shape((outer as [number, number][]).map(p => { const [x, y] = adj(p); return new THREE.Vector2(x, y) }))
+      const outerAdj = (outer as [number, number][]).map(adj)
+      const shape = new THREE.Shape(outerAdj.map(([x, y]) => new THREE.Vector2(x, y)))
       for (const hole of holes) shape.holes.push(new THREE.Path((hole as [number, number][]).map(p => { const [x, y] = adj(p); return new THREE.Vector2(x, y) })))
-      shapes.push(shape)
+      result.push({ shape, area: polygonArea(outerAdj) })
     }
   }
-  return shapes
+  return result
 }
 
+// Pulau-pulau kecil di satu zona SEBELUMNYA dapat tinggi ekstrusi SAMA
+// PERSIS kayak daratan utamanya (1 ExtrudeGeometry per zona, 1 depth buat
+// semua shape) — dari sudut kamera rendah/miring itu kelihatan kayak
+// "jarum" tipis menjulang nyebar ke mana-mana (dilaporin user, kebukti
+// pas direproduksi: sudut kamera landai bikin pulau kecil yang tinggi
+// jadi keliatan kayak paku/garis diagonal). Fix: tiap pulau (polygon)
+// SEKARANG punya mesh+tinggi sendiri, diskalakan dari rasio luasnya ke
+// pulau TERBESAR di zona itu (akar kuadrat biar nggak terlalu ekstrem),
+// dibatasi minimal 12% dari tinggi zona biar tetep kelihatan dikit
+// (bukan rata tak terlihat) tapi jauh dari ukuran daratan utama.
 function ZoneMesh({ zone, height, isActive, onHover, onLeave, onClick }: {
   zone: string; height: number; isActive: boolean
   onHover: () => void; onLeave: () => void; onClick: () => void
 }) {
   const shapes = useMemo(() => buildZoneShapes(zone), [zone])
-  const geometry = useMemo(() => new THREE.ExtrudeGeometry(shapes, { depth: height, bevelEnabled: false }), [shapes, height])
+  const geometries = useMemo(() => {
+    const maxArea = Math.max(1, ...shapes.map(s => s.area))
+    return shapes.map(s => {
+      const factor = Math.max(0.12, Math.sqrt(s.area / maxArea))
+      return new THREE.ExtrudeGeometry(s.shape, { depth: height * factor, bevelEnabled: false })
+    })
+  }, [shapes, height])
+  const handlers = {
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); onHover() },
+    onPointerOut: (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); onLeave() },
+    onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onClick() },
+  }
   return (
-    <mesh
-      geometry={geometry}
-      rotation={[-Math.PI / 2, 0, 0]}
-      onPointerOver={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); onHover() }}
-      onPointerOut={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); onLeave() }}
-      onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onClick() }}
-    >
-      <meshStandardMaterial
-        color={ZONE_COLORS[zone]}
-        emissive={ZONE_COLORS[zone]}
-        emissiveIntensity={isActive ? 0.35 : 0}
-        flatShading
-      />
-    </mesh>
+    <group rotation={[-Math.PI / 2, 0, 0]}>
+      {geometries.map((geometry, i) => (
+        <mesh key={i} geometry={geometry} {...handlers}>
+          <meshStandardMaterial
+            color={ZONE_COLORS[zone]}
+            emissive={ZONE_COLORS[zone]}
+            emissiveIntensity={isActive ? 0.35 : 0}
+            flatShading
+          />
+        </mesh>
+      ))}
+    </group>
   )
 }
 
@@ -120,7 +156,7 @@ export default function PhilippinesMap3D({ zoneStats, selectedZone, onSelectZone
         if (rect) setPointer({ x: e.clientX - rect.left, y: e.clientY - rect.top })
       }}
       onPointerLeave={() => setHoveredZone(null)}
-      style={{ position: "relative", width: "100%", height: 420, borderRadius: 12, overflow: "hidden", background: "linear-gradient(180deg,#0B1220,#1E293B)", cursor: hoveredZone ? "pointer" : "grab" }}
+      style={{ position: "relative", width: "100%", height: 420, borderRadius: 12, overflow: "hidden", background: "var(--surface2)", border: "1px solid var(--border)", cursor: hoveredZone ? "pointer" : "grab" }}
     >
       <Canvas camera={{ position: [0, 230, 230], fov: 40 }}>
         <ambientLight intensity={0.7} />
@@ -144,7 +180,7 @@ export default function PhilippinesMap3D({ zoneStats, selectedZone, onSelectZone
           minDistance={80}
           maxDistance={500}
           minPolarAngle={0.1}
-          maxPolarAngle={Math.PI / 2.1}
+          maxPolarAngle={Math.PI / 2.4}
         />
       </Canvas>
 
@@ -165,16 +201,9 @@ export default function PhilippinesMap3D({ zoneStats, selectedZone, onSelectZone
         </div>
       )}
 
-      {/* Legend kecil di pojok — biar warna zona kebaca tanpa hover. */}
-      <div style={{ position: "absolute", left: 10, bottom: 10, display: "flex", flexDirection: "column", gap: 3, background: "rgba(15,23,42,0.75)", borderRadius: 8, padding: "6px 10px" }}>
-        {ZONES.map(z => (
-          <div key={z} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: "white" }}>
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: ZONE_COLORS[z] }} />
-            {ZONE_LABELS[z]}
-          </div>
-        ))}
-      </div>
-      <div style={{ position: "absolute", right: 10, top: 10, fontSize: 10, color: "rgba(255,255,255,0.6)" }}>
+      {/* Legend dipindah ke panel kanan (parent, layout kanan-kiri diminta
+          user) — di sini cuma nyisain hint cara pakai. */}
+      <div style={{ position: "absolute", right: 10, top: 10, fontSize: 10, color: "var(--text3)", background: "var(--surface)", padding: "3px 8px", borderRadius: 6, border: "1px solid var(--border)" }}>
         🖱️ Drag = putar · Scroll = zoom
       </div>
     </div>
