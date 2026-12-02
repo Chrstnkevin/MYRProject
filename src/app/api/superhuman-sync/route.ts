@@ -5,9 +5,13 @@ import { SUPERHUMAN_TABLES, syncSuperhumanTable } from "@/lib/superhumanSync"
 
 // Plan Pilot (~9900 baris) butuh ~10 round-trip SEQUENTIAL ke Coda
 // (pagination-nya nggak bisa diparalel, tiap halaman butuh nextPageLink
-// dari respons halaman sebelumnya) -- bisa lebih dari default timeout
-// Vercel (10 detik) kalau nggak di-set eksplisit.
-export const maxDuration = 60
+// dari respons halaman sebelumnya), ditambah resolve table/Doc (beberapa
+// round-trip lagi kalau ada >1 kandidat table sama nama) -- 60 detik
+// TERBUKTI kadang kurang (Vercel motong function di tengah jalan, balik
+// halaman error platform bukan JSON kita, bikin tombol Refresh error
+// "Unexpected token... is not valid JSON" di client). Dinaikin ke 300
+// sama kayak omzet-phi-sync.
+export const maxDuration = 300
 
 async function runSync(onlyKey: string | null) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!

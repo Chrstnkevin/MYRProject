@@ -855,16 +855,27 @@ export default function CodaPage() {
     setLoading(l => ({ ...l, [tabKey]: true }))
     setErrorByTab(er => ({ ...er, [tabKey]: "" }))
     try {
+      // Dibaca sebagai teks dulu, baru di-parse -- kalau Vercel motong
+      // function di level platform (timeout/crash), body yang balik itu
+      // halaman error Vercel ("An error occurred...") bukan JSON dari
+      // route kita, bikin JSON.parse mentah error (sama kasusnya kayak
+      // yang pernah kejadian di Omzet PHI).
+      async function safeJson(res: Response): Promise<{ error?: string; results?: Record<string, { error?: string }>; items?: CodaRowItem[]; lastSyncedAt?: string | null }> {
+        const text = await res.text()
+        try { return JSON.parse(text) } catch {
+          throw new Error(`Respons bukan JSON (kemungkinan sync ke Coda timeout/putus) — HTTP ${res.status}. Coba klik Refresh lagi.`)
+        }
+      }
       if (force) {
         const syncRes = await fetch("/api/superhuman-sync", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ table: tabKey }),
-        }).then(r => r.json())
+        }).then(safeJson)
         const syncErr = syncRes?.results?.[tabKey]?.error
         if (syncErr) throw new Error(syncErr)
       }
-      const res = await fetch(`/api/superhuman-cache?table=${encodeURIComponent(tabKey)}`).then(r => r.json())
+      const res = await fetch(`/api/superhuman-cache?table=${encodeURIComponent(tabKey)}`).then(safeJson)
       if (res.error) throw new Error(res.error)
       setRowsByTab(r => ({ ...r, [tabKey]: res.items || [] }))
       setLastSyncedByTab(s => ({ ...s, [tabKey]: res.lastSyncedAt || null }))
