@@ -207,7 +207,15 @@ export default function OmzetPhiPage() {
     setSyncing(true); setSyncMsg("")
     try {
       const res = await fetch("/api/omzet-phi-sync", { method: "POST" })
-      const data = await res.json()
+      // Baca sebagai teks dulu, baru parse — kalau Vercel motong/crash di
+      // level platform (timeout dsb), body-nya halaman error Vercel
+      // ("An error occurred...") bukan JSON dari route kita, bikin
+      // JSON.parse mentah error (lihat juga handleBackfill di bawah).
+      const text = await res.text()
+      let data: { error?: string; results?: { rows: number }[] }
+      try { data = JSON.parse(text) } catch {
+        throw new Error(`Respons bukan JSON (kemungkinan koneksi ke Ficom putus/timeout) — HTTP ${res.status}. Coba klik Sync lagi.`)
+      }
       if (!res.ok) throw new Error(data.error || "Sync gagal")
       const rowsCount = (data.results || []).reduce((s: number, r: { rows: number }) => s + r.rows, 0)
       setSyncMsg(`✅ Sync selesai — ${rowsCount} ADP ter-update untuk periode berjalan`)
