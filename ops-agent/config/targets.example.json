@@ -1,0 +1,20 @@
+{
+  "_comment": "COPY file ini jadi targets.json (di folder yang sama) lalu isi data ASLI -- targets.json SENGAJA di-gitignore, JANGAN pernah commit ke repo karena isinya kredensial SSH. agent_vm_key di sini HARUS sama persis dengan agent_vm_key yang diisi admin di tabel Supabase phi_debug_targets (lewat halaman Master Data / langsung SQL) -- itu 'nama panggilan' yang dikenal 2 sisi, host/user/key di bawah ini TIDAK PERNAH dikirim ke Vercel/Supabase.",
+
+  "B203": {
+    "_comment": "Contoh 1 target (1 VM) -- ganti B203 sesuai agent_vm_key beneran",
+    "host": "10.20.30.40",
+    "port": 22,
+    "username": "deploy",
+    "privateKeyPath": "/home/opsagent/.ssh/id_rsa_phi_vms",
+    "services": {
+      "data-transfer-management": {
+        "_comment": "logPath dipakai 'tail' read-only. enableCmd/disableCmd/statusCmd TERSERAH isinya apa (systemctl restart, sed di config file, curl ke actuator endpoint lokal di VM itu, dst) -- agent cuma EKSEKUSI command ini persis apa adanya lewat SSH, nggak tau/nggak peduli mekanismenya. Isi sesuai cara yang beneran dipakai di VM PHI (user bilang 'konsepnya sama kayak pake db monitor' -- ganti 3 command ini sesuai itu).",
+        "logPath": "/opt/app/sales-management/logs/app.log",
+        "statusCmd": "cat /opt/app/sales-management/config/loglevel.flag 2>/dev/null || echo unknown",
+        "enableCmd": "echo DEBUG > /opt/app/sales-management/config/loglevel.flag",
+        "disableCmd": "echo INFO > /opt/app/sales-management/config/loglevel.flag"
+      }
+    }
+  }
+}
