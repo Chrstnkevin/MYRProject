@@ -8,7 +8,7 @@ import {
   X, Sparkles, LogOut, Database, ClipboardList, FolderOpen,
   ChevronDown, ChevronRight, ImageIcon, Globe,
   BarChart3, TrendingUp, Users, HardDrive, RefreshCcw,
-    KeyRound, Radio, Pencil, BookOpen, Monitor, HeartHandshake, Activity, Ticket, GitCompare, DollarSign, RefreshCw, ShieldAlert
+    KeyRound, Radio, Pencil, BookOpen, Monitor, HeartHandshake, Activity, Ticket, GitCompare, DollarSign, RefreshCw, ShieldAlert, Bug
 } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { featureKeyFromPath } from "@/lib/features"
@@ -47,6 +47,7 @@ const NAV_SUPPORT_PHI = [
   { icon: DollarSign,    label: "Omzet PHI",           path: "/dashboard/omzet-phi",      desc: "Pareto ADP: omset vs target per bulan", badge: "Omset", badgeColor: "#16A34A" },
   { icon: Globe,         label: "Sharing Knowledge",   path: "/dashboard/landing-admin",  desc: "Tutorial, Infografis & Zoom", badge: undefined, badgeColor: undefined },
   { icon: ClipboardList, label: "Backlog PHI",         path: "/dashboard/backlog-phi",    desc: "Concern & request PHI",       badge: "PHI",    badgeColor: "#DC2626" },
+  { icon: Bug,           label: "Error Debugger PHI",  path: "/dashboard/phi-error-debugger", desc: "Scan log & toggle SQL debug VM distributor", badge: "Debug", badgeColor: "#DC2626" },
 ]
 
 // Sub-group "Data Transfer" di dalam Support PHI — nested 2 level
