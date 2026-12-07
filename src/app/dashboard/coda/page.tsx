@@ -624,7 +624,11 @@ function AdopTable({ rows, columnOrder, docRefKey, statusKey, companyFiles }: {
   })
 
   const cellBase = { padding: "7px 10px", fontSize: 11, whiteSpace: "nowrap" as const }
-  const headerCell = { ...cellBase, color: "var(--text3)", background: "var(--surface2)", fontWeight: 700, borderBottom: "1px solid var(--border)" }
+  // position:sticky+top:0 biar header tetep kelihatan pas scroll vertikal
+  // (diminta user) — butuh background OPAQUE (bukan transparent) dan
+  // zIndex di atas sel body, soalnya di CSS Grid semua sel (header+body)
+  // itu "sibling" sejajar, bukan di dalam <thead> terpisah kayak <table>.
+  const headerCell = { ...cellBase, color: "var(--text3)", background: "var(--surface2)", fontWeight: 700, borderBottom: "1px solid var(--border)", position: "sticky" as const, top: 0, zIndex: 1 }
 
   let rowCursor = 2 // baris grid 1 = header
   const bodyCells: ReactNode[] = []
@@ -687,7 +691,7 @@ function AdopTable({ rows, columnOrder, docRefKey, statusKey, companyFiles }: {
   })
 
   return (
-    <div style={{ overflowX: "auto" }}>
+    <div style={{ overflowX: "auto", overflowY: "auto", maxHeight: 520 }}>
       <div style={{ display: "grid", gridTemplateColumns }}>
         {slots.map((s, i) => {
           const col = colStart[i]
