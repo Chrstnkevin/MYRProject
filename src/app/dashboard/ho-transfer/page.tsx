@@ -206,8 +206,16 @@ export default function HoTransferPage() {
 
   // Tren jumlah Terlambat per tanggal sync — semua tanggal yang pernah
   // ke-sync, dipakai apa adanya (bukan cuma 14 hari terakhir, soalnya
-  // histori kita belum tentu sepanjang itu).
-  const trendData = dates.map(d => {
+  // histori kita belum tentu sepanjang itu). Hari Minggu DIBUANG dari
+  // chart ini (diminta user) -- nggak ada transfer gudang di hari
+  // Minggu, jadi datanya cuma noise/nggak relevan dibanding hari kerja.
+  // Dicek dari Date.UTC (bukan `new Date(d)` biasa) biar nggak kegeser
+  // timezone proses server (snapshot_date formatnya "YYYY-MM-DD" polos).
+  const trendDates = dates.filter(d => {
+    const [y, m, dd] = d.split("-").map(Number)
+    return new Date(Date.UTC(y, m - 1, dd)).getUTCDay() !== 0
+  })
+  const trendData = trendDates.map(d => {
     const list = rows.filter(r => r.snapshot_date === d)
     return {
       date: d.slice(5), // "MM-DD" biar ringkas di sumbu-X
@@ -488,9 +496,9 @@ export default function HoTransferPage() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px,1fr))", gap: 10 }}>
             <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px" }}>
               <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 700, letterSpacing: "0.03em", marginBottom: 2 }}>TREN</div>
-              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)", marginBottom: 10 }}>Subdist Terlambat — {dates.length} Hari Tersimpan</div>
-              {dates.length < 2 && (
-                <p style={{ fontSize: 10, color: "var(--text3)", marginBottom: 8 }}>Baru {dates.length} hari data ke-sync — tren bakal lebih keliatan setelah sync jalan beberapa hari.</p>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)", marginBottom: 10 }}>Subdist Terlambat — {trendDates.length} Hari Kerja Tersimpan</div>
+              {trendDates.length < 2 && (
+                <p style={{ fontSize: 10, color: "var(--text3)", marginBottom: 8 }}>Baru {trendDates.length} hari data ke-sync — tren bakal lebih keliatan setelah sync jalan beberapa hari.</p>
               )}
               <ResponsiveContainer width="100%" height={200}>
                 <AreaChart data={trendData} margin={{ top: 4, right: 8, left: -8, bottom: 4 }}>
