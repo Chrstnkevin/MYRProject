@@ -214,6 +214,9 @@ export default function DataTransferPage() {
   })
   const [editBaseline, setEditBaseline] = useState(false)
   const [tempBaseline, setTempBaseline] = useState("")
+  // false = user override manual (lewat ikon pensil) -- baseline BERHENTI
+  // auto-refresh tiap loadStaging() sampai di-reset lewat tombol "×".
+  const [baselineAuto, setBaselineAuto] = useState(true)
   // Override MANUAL per distributor_id: true = paksa exclude, false = paksa
   // include (menang atas auto-exclude "remarks=Inactive" di master data),
   // tidak ada entri = ikuti hasil auto-check apa adanya. SEBELUMNYA ini
@@ -266,13 +269,23 @@ export default function DataTransferPage() {
       .select("*").order("distributor_id")
     if (data) {
       setStaging(data as StagingRow[])
-      // Auto-set baseline = MAX tgl_gudang
-      const isos = data.map(r => parseTglGudang(r.tgl_gudang)).filter(Boolean).sort()
-      if (isos.length) setBaseline(prev => prev || isos[isos.length - 1])
+      // BUG YANG DIPERBAIKI (dilaporin user: tanggal transfer lama kayak
+      // "3 Des" kelihatan STATUS "OK" padahal udah 10 Des): baseline
+      // SEBELUMNYA cuma dihitung SEKALI di useState() awal pas halaman
+      // pertama dibuka, lalu "auto-set dari MAX tgl_gudang" di bawah ini
+      // SEBENARNYA MATI TOTAL (`prev || ...` nggak akan pernah jalan
+      // karena `prev` udah keisi dari awal, nggak pernah falsy) — jadi
+      // baseline nggak PERNAH ke-refresh lagi walau halaman ini kebuka
+      // berhari-hari (lumrah buat dashboard monitoring yang dipajang di
+      // layar) atau auto-refresh 5 menitan di bawah terus jalan. Sekarang
+      // baseline di-recompute dari TANGGAL HARI INI (wall-clock) tiap
+      // staging di-reload, KECUALI user lagi override manual lewat ikon
+      // pensil (baselineAuto=false, lihat UI baseline di bawah).
+      if (baselineAuto) setBaseline(getBaseline(new Date().toISOString().slice(0, 10)))
       setLastRefresh(new Date())
     }
     setLoading(false)
-  }, [])
+  }, [baselineAuto])
 
   // Muat keputusan manual Include/Exclude yang sudah tersimpan (tabel
   // edi_transfer_overrides) — sebelumnya cuma di React state, hilang tiap
@@ -831,17 +844,21 @@ export default function DataTransferPage() {
             {editBaseline ? (
               <input type="date" value={tempBaseline} autoFocus
                 onChange={e => setTempBaseline(e.target.value)}
-                onKeyDown={e => { if(e.key==="Enter"){setBaseline(tempBaseline);setEditBaseline(false)} if(e.key==="Escape")setEditBaseline(false) }}
+                onKeyDown={e => { if(e.key==="Enter"){setBaseline(tempBaseline);setBaselineAuto(false);setEditBaseline(false)} if(e.key==="Escape")setEditBaseline(false) }}
                 style={{ border:"none", outline:"none", fontSize:"11px", fontWeight:700, color:"#0891B2", background:"transparent", fontFamily:"inherit", width:"110px" }}/>
             ) : (
-              <span style={{ fontSize:"11px", fontWeight:700, color:"#0891B2" }}>{baseline || "auto"}</span>
+              <span style={{ fontSize:"11px", fontWeight:700, color:"#0891B2" }} title={baselineAuto ? "Otomatis ngikutin tanggal hari ini (h-1)" : "Di-set manual, nggak auto-refresh"}>
+                {baseline || "auto"}{!baselineAuto && <sup style={{ marginLeft:3, fontSize:"9px", color:"var(--text3)" }}>manual</sup>}
+              </span>
             )}
-            <button onClick={() => { if(editBaseline){setBaseline(tempBaseline);setEditBaseline(false)}else{setTempBaseline(baseline);setEditBaseline(true)} }}
+            <button onClick={() => { if(editBaseline){setBaseline(tempBaseline);setBaselineAuto(false);setEditBaseline(false)}else{setTempBaseline(baseline);setEditBaseline(true)} }}
               style={{ background:"none", border:"none", cursor:"pointer", color:editBaseline?"#166534":"var(--text3)", padding:0, display:"flex" }}>
               {editBaseline ? <CheckCircle size={13} color="#166534"/> : <span style={{ fontSize:"12px" }}>✏️</span>}
             </button>
-            {baseline && (
-              <button onClick={() => { setBaseline(""); loadStaging() }} style={{ background:"none", border:"none", cursor:"pointer", color:"var(--text3)", padding:0, fontSize:"14px" }}>×</button>
+            {!baselineAuto && (
+              <button onClick={() => { setBaselineAuto(true); setBaseline(getBaseline(new Date().toISOString().slice(0, 10))) }}
+                title="Balik ke auto (ngikutin tanggal hari ini)"
+                style={{ background:"none", border:"none", cursor:"pointer", color:"var(--text3)", padding:0, fontSize:"14px" }}>×</button>
             )}
           </div>
 
