@@ -122,11 +122,11 @@ function parseTglGudang(raw: string | Date | null | undefined): string {
 }
 
 function getBaseline(fromDateISO: string): string {
-  // h-1, tapi Senin → h-3 (Jumat), Minggu → h-2 (Jumat)
+  // h-1 polos (diminta user) -- SEBELUMNYA ada pengecualian Senin→h-3/
+  // Minggu→h-2 (ngehitung hari kerja), sekarang dibuang, selalu h-1 apa
+  // adanya nggak peduli hari apa.
   const d = new Date(fromDateISO)
-  const day = d.getDay() // 0=Sun, 1=Mon, 6=Sat
-  const sub = day === 1 ? 3 : day === 0 ? 2 : 1
-  d.setDate(d.getDate() - sub)
+  d.setDate(d.getDate() - 1)
   return d.toISOString().slice(0, 10)
 }
 
