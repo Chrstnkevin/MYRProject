@@ -79,7 +79,11 @@ const ADOP_CATEGORIES: { key: string; label: string; match: (v: string) => boole
 // PARALEL per baris (Doc. Ref. ke-i statusnya Status Dev ke-i), bukan 2
 // daftar independen — makanya ditaruh berdampingan sejajar per baris,
 // bukan 2 kolom terpisah yang kehilangan hubungannya.
-const ADOP_PREVIEW_COLS = ["KPI", "Request", "Doc. Ref.", "Status Dev", "Deadline", "Submit Sprint", "Review Sprint", "Dev Sprint", "Test Sprint", "PIC Apps", "PIC BR"]
+// "Plan Pilot" ditambah (diminta user) — PARALEL juga ke Doc. Ref./
+// Status Dev (3 array sejajar per index, persis struktur asli di Coda,
+// lihat screenshot ADOP Backlog), jadi dirender MERGED bareng pasangan
+// Doc. Ref./Status Dev di AdopTable, bukan kolom independen.
+const ADOP_PREVIEW_COLS = ["KPI", "Request", "Doc. Ref.", "Plan Pilot", "Status Dev", "Deadline", "Submit Sprint", "Review Sprint", "Dev Sprint", "Test Sprint", "PIC Apps", "PIC BR"]
 
 // "Semua Dokumen" punya PALING BANYAK kolom dari semua tab (25+, lihat
 // screenshot user) — table ini union dari banyak field yang dipakai page
@@ -576,8 +580,8 @@ function DriveLinkIcon({ file }: { file: DriveFile }) {
   )
 }
 
-function AdopTable({ rows, columnOrder, docRefKey, statusKey, companyFiles }: {
-  rows: CodaRowItem[]; columnOrder: string[]; docRefKey?: string; statusKey?: string; companyFiles: DriveFile[]
+function AdopTable({ rows, columnOrder, docRefKey, statusKey, planPilotKey, companyFiles }: {
+  rows: CodaRowItem[]; columnOrder: string[]; docRefKey?: string; statusKey?: string; planPilotKey?: string; companyFiles: DriveFile[]
 }) {
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<SortDir>("asc")
@@ -593,21 +597,30 @@ function AdopTable({ rows, columnOrder, docRefKey, statusKey, companyFiles }: {
       continue
     }
     if (statusKey && c === statusKey) continue
+    if (planPilotKey && c === planPilotKey) continue
     slots.push({ type: "plain", col: c })
   }
-  // Posisi grid-column (1-based) tiap slot — docstatus makan 2 kolom
-  // grid (doc + status), slot lain makan 1.
+  // Posisi grid-column (1-based) tiap slot — docstatus makan 2 kolom grid
+  // (doc + status), ATAU 3 kolom (doc + Plan Pilot + status) kalau
+  // planPilotKey ada (diminta user, PARALEL ke Doc. Ref./Status Dev —
+  // index ke-i di ketiga array itu nyambung ke dokumen yang sama, sama
+  // persis strukturnya di Coda), slot lain makan 1 kolom.
+  const docstatusSpan = planPilotKey ? 3 : 2
   const colStart: number[] = []
   let cc = 1
-  for (const s of slots) { colStart.push(cc); cc += s.type === "docstatus" ? 2 : 1 }
+  for (const s of slots) { colStart.push(cc); cc += s.type === "docstatus" ? docstatusSpan : 1 }
   const totalCols = cc - 1
-  const gridTemplateColumns = slots.map(s => s.type === "docstatus" ? "minmax(170px,3fr) minmax(90px,1fr)" : "max-content").join(" ")
+  const gridTemplateColumns = slots.map(s => s.type === "docstatus"
+    ? (planPilotKey ? "minmax(170px,3fr) minmax(110px,1.3fr) minmax(90px,1fr)" : "minmax(170px,3fr) minmax(90px,1fr)")
+    : "max-content"
+  ).join(" ")
 
   const records = sortedRows.map(r => {
     const docs = docRefKey ? toDocRefArray(r.values?.[docRefKey]) : []
     const statuses = statusKey ? toStatusArray(r.values?.[statusKey]) : []
-    const n = Math.max(1, docs.length, statuses.length)
-    const pairs = Array.from({ length: n }, (_, i) => ({ doc: cellItemText(docs[i]) || "—", status: cellItemText(statuses[i]) }))
+    const planPilots = planPilotKey ? toStatusArray(r.values?.[planPilotKey]) : []
+    const n = Math.max(1, docs.length, statuses.length, planPilots.length)
+    const pairs = Array.from({ length: n }, (_, i) => ({ doc: cellItemText(docs[i]) || "—", status: cellItemText(statuses[i]), planPilot: cellItemText(planPilots[i]) }))
     // Masih "aktif" (belum semua doc-nya DONE/RELEASE/PILOT) — reminder
     // telat cuma relevan buat baris yang masih ada kerjaan jalan. PENTING:
     // kalau Doc. Ref.-nya KOSONG, itu BUKAN berarti "udah selesai semua"
@@ -644,6 +657,7 @@ function AdopTable({ rows, columnOrder, docRefKey, statusKey, companyFiles }: {
     slots.forEach((s, slotIdx) => {
       const col = colStart[slotIdx]
       if (s.type === "docstatus") {
+        const statusCol = planPilotKey ? col + 2 : col + 1
         rec.pairs.forEach((p, j) => {
           const sc = p.status ? statusColor(p.status) : null
           const bb = j < rec.n - 1 ? "1px dashed var(--border)" : "none"
@@ -653,8 +667,15 @@ function AdopTable({ rows, columnOrder, docRefKey, statusKey, companyFiles }: {
               {(() => { const f = findDriveFileForDoc(companyFiles, p.doc); return f ? <DriveLinkIcon file={f} /> : null })()}
             </div>
           )
+          if (planPilotKey) {
+            bodyCells.push(
+              <div key={`pp-${recIdx}-${j}`} style={{ ...cellBase, whiteSpace: "normal", gridColumn: col + 1, gridRow: rowStart + j, color: "var(--text2)", borderBottom: bb, borderRight: "1px solid var(--border)", overflowWrap: "break-word" }}>
+                {p.planPilot || "—"}
+              </div>
+            )
+          }
           bodyCells.push(
-            <div key={`s-${recIdx}-${j}`} style={{ ...cellBase, gridColumn: col + 1, gridRow: rowStart + j, borderBottom: bb }}>
+            <div key={`s-${recIdx}-${j}`} style={{ ...cellBase, gridColumn: statusCol, gridRow: rowStart + j, borderBottom: bb }}>
               {sc ? <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 10, fontWeight: 700, background: sc.bg, color: sc.fg }}>{p.status}</span> : "—"}
             </div>
           )
@@ -699,7 +720,8 @@ function AdopTable({ rows, columnOrder, docRefKey, statusKey, companyFiles }: {
             return (
               <Fragment key={`h${i}`}>
                 <div style={{ ...headerCell, gridColumn: col, gridRow: 1 }}>Doc. Ref.</div>
-                <div style={{ ...headerCell, gridColumn: col + 1, gridRow: 1 }}>Status Dev</div>
+                {planPilotKey && <div style={{ ...headerCell, gridColumn: col + 1, gridRow: 1 }}>Plan Pilot</div>}
+                <div style={{ ...headerCell, gridColumn: planPilotKey ? col + 2 : col + 1, gridRow: 1 }}>Status Dev</div>
               </Fragment>
             )
           }
@@ -1012,6 +1034,7 @@ export default function CodaPage() {
   // Request) tetep kolom biasa, urutannya ngikutin posisi masing2.
   const adopDocRefKey = adopFoundCols.find(c => normKey(c) === normKey("Doc. Ref."))
   const adopStatusDevKey = adopFoundCols.find(c => normKey(c) === normKey("Status Dev"))
+  const adopPlanPilotKey = adopFoundCols.find(c => normKey(c) === normKey("Plan Pilot"))
 
   // Chart "jumlah item per periode Deadline" (diminta user) — dihitung
   // dari adopRows yang UDAH kena semua filter (sub-tab + Timeline + ADOP
@@ -1189,7 +1212,7 @@ export default function CodaPage() {
           <StatusBarChart title={`Breakdown Status Dev (${adopActive.label})`} subtitle={`${adopRows.length} baris`} data={adopStatusDevPercent} />
 
           <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderTop: `3px solid ${adopActive.color}`, borderRadius: 12, overflow: "hidden" }}>
-            <AdopTable rows={adopRows} columnOrder={adopFoundCols} docRefKey={adopDocRefKey} statusKey={adopStatusDevKey} companyFiles={driveFiles[adopActive.key.toUpperCase()] || []} />
+            <AdopTable rows={adopRows} columnOrder={adopFoundCols} docRefKey={adopDocRefKey} statusKey={adopStatusDevKey} planPilotKey={adopPlanPilotKey} companyFiles={driveFiles[adopActive.key.toUpperCase()] || []} />
           </div>
         </>
       ) : !error && (() => {
