@@ -1,44 +1,17 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
-import { cookieHeader, describeFetchError, fetchWithRetry, loginToLogix, LOGIX_BASE } from "@/lib/logixAuth"
+import { callAgent, AgentUnavailableError } from "@/lib/opsAgent"
 
-// Lihat catatan preferredRegion di /api/logix-tickets/route.ts — fix yang
-// sama diterapkan di sini karena server Logix yang di-hit identik.
-export const preferredRegion = "sin1"
-
+// Lihat catatan lengkap di /api/logix-tickets/route.ts — masalah &
+// fix-nya SAMA (ECONNRESET 100% dari Vercel, khas WAF blokir IP
+// datacenter), login+fetch-nya dipindah ke ops-agent (ops-agent/src/
+// logix.js), route ini cuma nerusin lewat callAgent.
+//
 // Sumber data SLA/timing respon tiket (Response TAS, Time BR, Time Solved,
 // dst) — endpoint TERPISAH dari /api/logix-tickets (yang pakai
-// /ticketing/json), skema kolomnya beda total. URL & nama field di bawah
-// dikonfirmasi dari capture DevTools user langsung (Network tab pas buka
-// halaman "Log Respons" di Logix), BUKAN tebakan.
-
-// Urutan field ini SAMA PERSIS dengan urutan key di object data yang
-// dibalikin /ticketing/json1 (dikonfirmasi dari capture response JSON user).
-const SLA_FIELDS = [
-  "nomor_ticket", "nm_user", "ticket_dibuat", "id_superior",
-  "nm_tas_cover", "nm_tas", "ticket_direspon_apps", "respon_apps",
-  "nm_br", "ticket_direspon_br", "respon_br",
-  "nm_dev", "ticket_direspon_dev", "respon_dev",
-  "status", "user_close_ticket", "ticket_diselesaikan", "lama_ticket",
-]
-
-function dataTablesBody(): string {
-  const params = new URLSearchParams()
-  params.set("draw", "1")
-  params.set("start", "0")
-  params.set("length", "5000")
-  params.set("search[value]", "")
-  params.set("search[regex]", "false")
-  SLA_FIELDS.forEach((field, i) => {
-    params.set(`columns[${i}][data]`, field)
-    params.set(`columns[${i}][name]`, "")
-    params.set(`columns[${i}][searchable]`, "true")
-    params.set(`columns[${i}][orderable]`, "true")
-    params.set(`columns[${i}][search][value]`, "")
-    params.set(`columns[${i}][search][regex]`, "false")
-  })
-  return params.toString()
-}
+// /ticketing/json), skema kolomnya beda total (lihat SLA_FIELDS di
+// ops-agent/src/logix.js, dikonfirmasi dari capture DevTools user
+// langsung, BUKAN tebakan).
 
 export async function GET() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -57,24 +30,12 @@ export async function GET() {
   }
 
   try {
-    const jar = await loginToLogix(cred.email, cred.password)
+    const relay = await callAgent<{ ok: boolean; error?: string; status?: number; text?: string }>(
+      "/logix/fetch", { email: cred.email, password: cred.password, kind: "sla" }
+    )
+    if (!relay.ok) return NextResponse.json({ error: relay.error || "Login Logix gagal" }, { status: 401 })
 
-    if (!jar.has("ci_session")) {
-      return NextResponse.json({ error: 'Login Logix gagal — cek email/password di "Kelola Kredensial".' }, { status: 401 })
-    }
-
-    const slaRes = await fetchWithRetry(`${LOGIX_BASE}/ticketing/json1`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-        "Accept": "application/json, text/javascript, */*; q=0.01",
-        "X-Requested-With": "XMLHttpRequest",
-        Cookie: cookieHeader(jar),
-      },
-      body: dataTablesBody(),
-    })
-
-    const text = await slaRes.text()
+    const text = relay.text || ""
     let json: unknown
     try {
       json = JSON.parse(text)
@@ -87,13 +48,14 @@ export async function GET() {
         return NextResponse.json({
           error: "Respons SLA bukan JSON — sesi Logix mungkin tidak valid atau format request perlu disesuaikan.",
           raw: text.slice(0, 3000),
-          httpStatus: slaRes.status,
+          httpStatus: relay.status,
         }, { status: 502 })
       }
     }
 
     return NextResponse.json(json)
   } catch (e) {
-    return NextResponse.json({ error: describeFetchError(e) }, { status: 500 })
+    const status = e instanceof AgentUnavailableError ? 503 : 500
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status })
   }
 }

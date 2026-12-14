@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
-import { callAgent, AgentUnavailableError } from "@/lib/phiDebugAgent"
+import { callAgent, AgentUnavailableError } from "@/lib/opsAgent"
 
 // PENTING: "search"/"mode" di sini CUMA filter teks biasa di JS, diterapkan
 // SETELAH baris log mentah ditarik ops-agent -- TIDAK PERNAH dikirim jadi
