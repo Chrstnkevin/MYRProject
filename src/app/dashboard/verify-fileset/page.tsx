@@ -1,11 +1,12 @@
 "use client"
 // Verifikasi Fileset (dashboard) — diminta user: upload fileset .7z
-// mentah (yang didapat dari tim DEV) → auto-decrypt lewat ops-agent
-// (relay ke "All About Fileset", ss-qa-app.mayora.co.id/web-fileset,
-// VPN-only) → AI bandingin ke daftar stock-minus yang di-scan dari 3
-// file txt EDI Stock Begin. BEDA dari /landing/req-fileset (yang masih
-// perlu decrypt MANUAL dulu lewat tool itu baru paste teksnya) — di
-// sini dekripsinya OTOMATIS, nggak perlu buka tab lain.
+// mentah (yang didapat dari tim DEV) → auto-decrypt lewat panggilan
+// LANGSUNG server Vercel ke "All About Fileset" (ss-qa-app.mayora.co.id/
+// web-fileset — reachable dari internet, lihat src/lib/ssqaappAuth.ts)
+// → AI bandingin ke daftar stock-minus yang di-scan dari 3 file txt EDI
+// Stock Begin. BEDA dari /landing/req-fileset (yang masih perlu decrypt
+// MANUAL dulu lewat tool itu baru paste teksnya) — di sini dekripsinya
+// OTOMATIS, nggak perlu buka tab lain.
 import { useState, useCallback } from "react"
 import { FileArchive, Sparkles, RefreshCw } from "lucide-react"
 import {
