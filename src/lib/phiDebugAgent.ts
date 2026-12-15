@@ -1,12 +1,7 @@
 // Helper manggil "ops-agent" (service kecil di komputer/server kantor,
-// lihat ops-agent/README.md) dari API route Vercel. Awalnya dibikin
-// khusus buat Error Debugger PHI (SSH ke VM PHI yang VPN-only), SEKARANG
-// dipakai juga buat relay Logix (ops-agent/src/logix.js — Logix nge-
-// reset koneksi dari IP Vercel, aman dari IP mesin kantor) — nama file
-// digeneralisir dari "phiDebugAgent" jadi "opsAgent" karena udah dipakai
-// lebih dari 1 fitur. Prinsipnya sama: Vercel nggak pernah pegang
-// kredensial/koneksi sensitif apapun langsung, cuma nerusin lewat HTTPS
-// + shared secret ke agent yang jalan di jaringan terpercaya.
+// lihat ops-agent/README.md) dari API route Vercel. Agent itu yang
+// beneran SSH ke VM PHI -- Vercel cuma nerusin request lewat HTTPS +
+// shared secret, nggak pernah pegang kredensial SSH apapun.
 export class AgentUnavailableError extends Error {}
 
 export async function callAgent<T>(path: string, body: unknown): Promise<T> {
