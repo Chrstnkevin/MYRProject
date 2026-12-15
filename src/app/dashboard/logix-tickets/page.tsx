@@ -258,13 +258,14 @@ export default function LogixTicketsPage() {
   const [credError, setCredError] = useState("")
   const [credSuccess, setCredSuccess] = useState("")
 
-  // Firewall hosting Logix blokir SEBAGIAN IP egress Vercel, bukan semua —
-  // terbukti dari user: kadang berhasil, kadang ECONNRESET lagi. Tiap
-  // invocation serverless baru punya peluang dapat IP egress berbeda
-  // (cold start lain), jadi request ULANG (bukan cuma retry fetch di
-  // dalam satu invocation, yang sudah ditangani di logixAuth.ts) adalah
-  // mitigasi paling praktis sebelum solusi permanen (proxy lewat IP yang
-  // sudah di-whitelist Logix).
+  // SEBELUMNYA firewall hosting Logix blokir SEBAGIAN IP egress Vercel
+  // (kadang berhasil, kadang ECONNRESET) — retry ulang dari sini (bukan
+  // cuma di dalam 1 invocation server) sempat jadi mitigasi paling
+  // praktis. SEKARANG /api/logix-tickets{,-sla} udah direlay lewat
+  // ops-agent (mesin kantor, IP-nya nggak diblokir sama sekali, lihat
+  // ops-agent/src/logix.js) jadi harusnya sukses di percobaan pertama —
+  // loop ini dibiarin sebagai jaring pengaman murah (mis. kalau ops-agent
+  // sendiri lagi restart pas kena request), bukan lagi solusi utamanya.
   const fetchLogixWithRetry = async (url: string, maxAttempts = 3): Promise<Response> => {
     let res: Response
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {

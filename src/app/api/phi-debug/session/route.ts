@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
-import { callAgent, AgentUnavailableError } from "@/lib/phiDebugAgent"
+import { callAgent, AgentUnavailableError } from "@/lib/opsAgent"
 
 async function resolveAgentVmKey(targetId: string): Promise<string> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!

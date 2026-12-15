@@ -3,6 +3,30 @@
 // halaman /landing/req-fileset) maupun server (/api/req-fileset/generate).
 export type GudangType = "MAIN" | "TAMBAHAN" | "KANVAS" | "UNKNOWN"
 
+// Model "thinking" (qwen3.6-27b dkk) kadang membungkus jawaban dalam blok
+// <think>...</think> dan/atau code fence ```json ... ``` sebelum JSON
+// asli-nya. Buang reasoning block dulu, lalu ambil isi fence kalau ada,
+// baru scan kurung siku secara bertingkat (bukan regex greedy) supaya
+// tidak ke-tarik teks lain yang kebetulan mengandung "]". Dipakai bareng
+// /api/req-fileset/extract-minus & /api/req-fileset/verify (sebelumnya
+// duplikat persis di extract-minus, dipindah ke sini).
+export function extractJsonArray(text: string): string | null {
+  const stripped = text.replace(/<think>[\s\S]*?<\/think>/gi, "")
+  const fence = stripped.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = fence ? fence[1] : stripped
+  const start = candidate.indexOf("[")
+  if (start === -1) return null
+  let depth = 0
+  for (let i = start; i < candidate.length; i++) {
+    if (candidate[i] === "[") depth++
+    else if (candidate[i] === "]") {
+      depth--
+      if (depth === 0) return candidate.slice(start, i + 1)
+    }
+  }
+  return null
+}
+
 export interface MinusRow {
   gudang: string
   pcode: string
