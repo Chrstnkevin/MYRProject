@@ -1,21 +1,13 @@
-# Ops-Agent
+# PHI Debug Ops-Agent
 
-Service kecil yang jalan di **komputer/server kantor** (jaringan yang
-"dipercaya" — baik karena punya akses VPN internal, ATAUPUN cuma karena
-IP-nya nggak diblokir pihak luar kayak Vercel) — jembatan antara
-MYRProject (di-host di Vercel, cloud publik) dan sistem yang nggak bisa/
-nggak boleh diakses langsung dari sana. Vercel manggil agent ini lewat
-HTTPS (lewat tunnel) + shared secret; Vercel/Supabase **tidak pernah**
-pegang kredensial SSH ataupun kena blokir IP Logix.
-
-Awalnya dibikin buat **Error Debugger PHI** (SSH ke VM distributor yang
-VPN-only), sekarang dipakai juga buat **relay Logix** (`src/logix.js` —
-server Logix nge-reset koneksi dari IP Vercel 100% dari waktu, khas WAF
-yang blokir IP datacenter/cloud, tapi aman dari IP mesin kantor ini).
+Service kecil yang jalan di **komputer/server kantor** yang punya akses
+VPN/jaringan internal ke VM distributor PHI — jembatan antara MYRProject
+(di-host di Vercel, cloud publik, TIDAK bisa nembus VPN kantor) dan VM-VM
+itu. Vercel manggil agent ini lewat HTTPS (lewat tunnel), agent yang
+beneran SSH ke VM. Vercel/Supabase **tidak pernah** pegang kredensial SSH.
 
 ```
-Browser --> MYRProject (Vercel) --> [HTTPS + secret, lewat tunnel] --> ops-agent (kantor) --> SSH ke VM PHI
-                                                                                  \--> HTTPS ke phi.logix.my.id
+Browser --> MYRProject (Vercel) --> [HTTPS + secret, lewat tunnel] --> ops-agent (kantor) --> SSH --> VM PHI
 ```
 
 ## Setup
@@ -68,16 +60,6 @@ lewat UI admin) — tiap baris butuh `agent_vm_key` yang **sama persis**
 dengan key target di `config/targets.json` (mis. `"B203"`), dan `services`
 (array `{key,label}`) yang key-nya **sama persis** dengan key service di
 `targets.json` buat target itu.
-
-## Relay Logix
-
-Nggak butuh setup tambahan apapun di sisi agent — endpoint `/logix/fetch`
-(lihat `src/logix.js`) nggak nyimpen kredensial lokal, Vercel yang kirim
-email/password Logix per request (sudah dibaca dari tabel Supabase
-`logix_credentials`, SAMA PERSIS kayak sebelum ada relay ini). Begitu
-`PHI_AGENT_BASE_URL`/`PHI_AGENT_SECRET` ke-set di Vercel (lihat tabel di
-atas) dan agent-nya nyala, `/api/logix-tickets` & `/api/logix-tickets-sla`
-otomatis kepake lewat relay ini.
 
 ## Catatan keamanan
 

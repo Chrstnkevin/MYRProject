@@ -3,7 +3,6 @@ import express from "express"
 import { execOnTarget, shQuote } from "./ssh.js"
 import { getService } from "./config.js"
 import { startSession, stopSession, isActive, restoreSessionsOnBoot } from "./sessions.js"
-import { fetchLogixData } from "./logix.js"
 
 const app = express()
 app.use(express.json())
@@ -75,22 +74,6 @@ app.post("/debug/stop", asyncHandler(async (req, res) => {
   if (!targetKey || !serviceKey) return res.status(400).json({ error: "targetKey & serviceKey wajib" })
   await stopSession(targetKey, serviceKey)
   res.json({ ok: true })
-}))
-
-// Relay Logix (lihat logix.js) -- nggak nyentuh VM/SSH sama sekali,
-// cuma manggil phi.logix.my.id dari IP mesin ini (yang nggak diblokir
-// WAF Logix, beda dari IP Vercel). Kredensial dikirim per-request dari
-// Vercel (sudah dibaca dari Supabase di sana), BUKAN disimpen di sini.
-app.post("/logix/fetch", asyncHandler(async (req, res) => {
-  const { email, password, kind } = req.body || {}
-  if (!email || !password || !kind) return res.status(400).json({ error: "email, password & kind wajib" })
-  try {
-    const result = await fetchLogixData(email, password, kind)
-    res.json(result)
-  } catch (e) {
-    const cause = e?.cause?.code
-    res.status(502).json({ error: `${e.message}${cause ? ` (cause: ${cause})` : ""}` })
-  }
 }))
 
 restoreSessionsOnBoot()
