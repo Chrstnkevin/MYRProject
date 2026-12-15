@@ -27,6 +27,25 @@ export function extractJsonArray(text: string): string | null {
   return null
 }
 
+// Sama kayak extractJsonArray tapi buat JSON OBJECT ({...}) -- dipakai
+// /api/fileset-verify/compare (1 verdict keseluruhan, bukan array per-baris).
+export function extractJsonObject(text: string): string | null {
+  const stripped = text.replace(/<think>[\s\S]*?<\/think>/gi, "")
+  const fence = stripped.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = fence ? fence[1] : stripped
+  const start = candidate.indexOf("{")
+  if (start === -1) return null
+  let depth = 0
+  for (let i = start; i < candidate.length; i++) {
+    if (candidate[i] === "{") depth++
+    else if (candidate[i] === "}") {
+      depth--
+      if (depth === 0) return candidate.slice(start, i + 1)
+    }
+  }
+  return null
+}
+
 export interface MinusRow {
   gudang: string
   pcode: string

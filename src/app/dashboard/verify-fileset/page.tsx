@@ -1,26 +1,26 @@
 "use client"
-// Verifikasi Fileset (dashboard) — diminta user: upload fileset .7z
-// mentah (yang didapat dari tim DEV) → auto-decrypt lewat panggilan
-// LANGSUNG server Vercel ke "All About Fileset" (ss-qa-app.mayora.co.id/
-// web-fileset — reachable dari internet, lihat src/lib/ssqaappAuth.ts)
-// → AI bandingin ke daftar stock-minus yang di-scan dari 3 file txt EDI
-// Stock Begin. BEDA dari /landing/req-fileset (yang masih perlu decrypt
-// MANUAL dulu lewat tool itu baru paste teksnya) — di sini dekripsinya
-// OTOMATIS, nggak perlu buka tab lain.
+// Verifikasi Fileset (dashboard) — diminta user: upload 1 Excel "Form
+// Request Fileset" APA ADANYA (output dari /landing/req-fileset ATAU
+// dari proses manual lain — formatnya TERNYATA variatif di real-world,
+// BUKAN cuma stock-minus PCODE/STOCK, lihat contoh user "Delete Farcndn
+// karena paycode blank" yang nunjuk DOCNO/INVNO) + upload fileset .7z
+// (auto-decrypt lewat panggilan langsung ke "All About Fileset", lihat
+// src/lib/ssqaappAuth.ts) → AI baca bebas isi Excel (Keterangan + data
+// pendukung) dibanding ke SQL fileset, 1 verdict keseluruhan.
+//
+// SEBELUMNYA coba wajibin upload 3 file txt EDI Stock Begin + scan
+// terstruktur (ClassifiedRow[]) — KETERLALU SEMPIT buat kasus nyata,
+// dan terlalu banyak langkah (dikeluhkan user). Excel-nya sekarang
+// dibaca APA ADANYA (semua sheet jadi teks) via XLSX.read client-side
+// (pola sama kayak master-data/page.tsx dkk), bukan di-parse ke struktur
+// kaku — AI yang nalar isinya, bukan field-matching kita.
 import { useState, useCallback } from "react"
-import { FileArchive, Sparkles, RefreshCw } from "lucide-react"
-import {
-  parseMainTxt, parseTambahanTxt, parseVanTxt,
-  scanMinusMain, scanMinusTambahan, scanMinusKanvas,
-  type ClassifiedRow as Row, type GudangType,
-} from "@/lib/reqFileSetCore"
+import { FileSpreadsheet, FileArchive, Sparkles, Upload } from "lucide-react"
 
-type Verdict = "MATCH" | "MISMATCH" | "TIDAK_YAKIN"
-interface VerifyResult { index: number; verdict: Verdict; alasan: string }
-const VERDICT_LABEL: Record<Verdict, string> = { MATCH: "✅ Match", MISMATCH: "❌ Mismatch", TIDAK_YAKIN: "⚠️ Tidak Yakin" }
-const VERDICT_COLOR: Record<Verdict, string> = { MATCH: "#16A34A", MISMATCH: "#DC2626", TIDAK_YAKIN: "#D97706" }
-const TYPE_LABEL: Record<GudangType, string> = { MAIN: "WH MAIN", TAMBAHAN: "WH TAMBAHAN", KANVAS: "WH KANVAS", UNKNOWN: "? Tidak dikenali" }
-const TYPE_COLOR: Record<GudangType, string> = { MAIN: "#1E88E5", TAMBAHAN: "#FB8C00", KANVAS: "#8B5CF6", UNKNOWN: "#DC2626" }
+interface CompareResult { verdict: "MATCH" | "MISMATCH" | "TIDAK_YAKIN"; ringkasan: string; detail: string }
+const VERDICT_LABEL: Record<CompareResult["verdict"], string> = { MATCH: "✅ Match", MISMATCH: "❌ Mismatch", TIDAK_YAKIN: "⚠️ Tidak Yakin" }
+const VERDICT_COLOR: Record<CompareResult["verdict"], string> = { MATCH: "#16A34A", MISMATCH: "#DC2626", TIDAK_YAKIN: "#D97706" }
+const VERDICT_BG: Record<CompareResult["verdict"], string> = { MATCH: "#16A34A1A", MISMATCH: "#DC26261A", TIDAK_YAKIN: "#D977061A" }
 
 async function fileToBase64(file: File): Promise<string> {
   const buf = await file.arrayBuffer()
@@ -30,41 +30,90 @@ async function fileToBase64(file: File): Promise<string> {
   return btoa(binary)
 }
 
+// Baca SEMUA sheet Excel apa adanya jadi teks (bukan parse ke struktur
+// kaku) — dicap per-sheet biar nggak jebol token limit AI kalau ada
+// sheet dump data ratusan baris (lihat contoh user: "Edi FARCNDN" 165
+// baris raw EDI dump).
+async function workbookToText(file: File): Promise<string> {
+  const XLSX = await import("xlsx")
+  const buf = await file.arrayBuffer()
+  const wb = XLSX.read(buf, { type: "array" })
+  const ROW_CAP = 60
+  const parts: string[] = []
+  for (const sheetName of wb.SheetNames) {
+    const ws = wb.Sheets[sheetName]
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false }) as unknown[][]
+    const nonEmpty = rows.filter(r => r.some(c => String(c ?? "").trim() !== ""))
+    const capped = nonEmpty.slice(0, ROW_CAP)
+    parts.push(`=== Sheet: ${sheetName} (${nonEmpty.length} baris berisi data) ===`)
+    parts.push(capped.map(r => r.map(c => String(c ?? "")).join(" | ")).join("\n"))
+    if (nonEmpty.length > capped.length) parts.push(`... (${nonEmpty.length - capped.length} baris lagi dipotong, nggak ikut dikirim ke AI)`)
+  }
+  return parts.join("\n\n")
+}
+
+function Dropzone({ icon, label, hint, accept, fileName, busy, onFile }: {
+  icon: React.ReactNode; label: string; hint: string; accept: string
+  fileName: string; busy: boolean; onFile: (f: File) => void
+}) {
+  const [dragOver, setDragOver] = useState(false)
+  return (
+    <div
+      onDragOver={e => { e.preventDefault(); setDragOver(true) }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={e => {
+        e.preventDefault(); setDragOver(false)
+        const f = e.dataTransfer.files?.[0]
+        if (f) onFile(f)
+      }}
+      style={{
+        position: "relative", border: `2px dashed ${dragOver ? "var(--accent, #7C3AED)" : "var(--border)"}`,
+        borderRadius: 12, padding: "28px 16px", textAlign: "center",
+        background: dragOver ? "var(--accent-10, rgba(124,58,237,0.06))" : "var(--surface2)",
+        transition: "border-color .15s, background .15s",
+      }}
+    >
+      <input type="file" accept={accept} onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f) }}
+        style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }} />
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, pointerEvents: "none" }}>
+        {icon}
+        <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>{label}</div>
+        <div style={{ fontSize: 11, color: "var(--text3)" }}>
+          {busy ? "Memproses..." : fileName || hint}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function VerifyFilesetPage() {
-  const [mainFile, setMainFile] = useState<File | null>(null)
-  const [tambahanFile, setTambahanFile] = useState<File | null>(null)
-  const [vanFile, setVanFile] = useState<File | null>(null)
-  const [rows, setRows] = useState<Row[]>([])
-  const [scanning, setScanning] = useState(false)
-  const [scanError, setScanError] = useState("")
+  const [excelName, setExcelName] = useState("")
+  const [excelText, setExcelText] = useState("")
+  const [excelBusy, setExcelBusy] = useState(false)
+  const [excelError, setExcelError] = useState("")
 
-  const [decrypting, setDecrypting] = useState(false)
-  const [decryptError, setDecryptError] = useState("")
+  const [filesetName, setFilesetName] = useState("")
   const [decryptedText, setDecryptedText] = useState("")
-  const [decryptedName, setDecryptedName] = useState("")
+  const [decryptBusy, setDecryptBusy] = useState(false)
+  const [decryptError, setDecryptError] = useState("")
 
-  const [verifying, setVerifying] = useState(false)
-  const [verifyError, setVerifyError] = useState("")
-  const [verdicts, setVerdicts] = useState<VerifyResult[] | null>(null)
+  const [comparing, setComparing] = useState(false)
+  const [compareError, setCompareError] = useState("")
+  const [result, setResult] = useState<CompareResult | null>(null)
 
-  const scan = useCallback(async () => {
-    if (!mainFile || !tambahanFile || !vanFile) { setScanError("Upload ketiga file txt dulu (Main, Tambahan, Van)"); return }
-    setScanError(""); setScanning(true)
+  const handleExcel = useCallback(async (file: File) => {
+    setExcelError(""); setExcelText(""); setResult(null); setExcelBusy(true)
     try {
-      const [mainTxt, tambahanTxt, vanTxt] = await Promise.all([mainFile.text(), tambahanFile.text(), vanFile.text()])
-      setRows([
-        ...scanMinusMain(parseMainTxt(mainTxt)),
-        ...scanMinusTambahan(parseTambahanTxt(tambahanTxt)),
-        ...scanMinusKanvas(parseVanTxt(vanTxt)),
-      ])
-    } catch {
-      setScanError("Gagal scan file txt — pastikan format & header kolomnya sesuai (PCODE|TIPE|BEGDATE|STOCK|...)")
+      const text = await workbookToText(file)
+      setExcelText(text); setExcelName(file.name)
+    } catch (e) {
+      setExcelError(e instanceof Error ? e.message : "Gagal baca Excel")
     }
-    setScanning(false)
-  }, [mainFile, tambahanFile, vanFile])
+    setExcelBusy(false)
+  }, [])
 
-  const decryptFileset = useCallback(async (file: File) => {
-    setDecryptError(""); setDecryptedText(""); setDecryptedName(""); setDecrypting(true)
+  const handleFileset = useCallback(async (file: File) => {
+    setDecryptError(""); setDecryptedText(""); setResult(null); setDecryptBusy(true)
     try {
       const base64 = await fileToBase64(file)
       const res = await fetch("/api/fileset-verify/decrypt", {
@@ -74,153 +123,76 @@ export default function VerifyFilesetPage() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "Gagal decrypt fileset")
       setDecryptedText(data.text || "")
-      setDecryptedName(data.name || file.name)
+      setFilesetName(data.name || file.name)
     } catch (e) {
       setDecryptError(e instanceof Error ? e.message : "Gagal decrypt fileset")
     }
-    setDecrypting(false)
+    setDecryptBusy(false)
   }, [])
 
-  const verify = useCallback(async () => {
-    if (!rows.length) { setVerifyError("Scan stock minus dulu di Step 1"); return }
-    if (!decryptedText.trim()) { setVerifyError("Upload & decrypt fileset dulu di Step 2"); return }
-    setVerifyError(""); setVerifying(true); setVerdicts(null)
+  const compare = useCallback(async () => {
+    if (!excelText.trim() || !decryptedText.trim()) return
+    setCompareError(""); setComparing(true); setResult(null)
     try {
-      const res = await fetch("/api/req-fileset/verify", {
+      const res = await fetch("/api/fileset-verify/compare", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows, sqlText: decryptedText }),
+        body: JSON.stringify({ excelText, sqlText: decryptedText }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || "Gagal verifikasi")
-      setVerdicts(data.verdicts || [])
+      if (!res.ok) throw new Error(data.error || "Gagal compare")
+      setResult(data)
     } catch (e) {
-      setVerifyError(e instanceof Error ? e.message : "Gagal verifikasi")
+      setCompareError(e instanceof Error ? e.message : "Gagal compare")
     }
-    setVerifying(false)
-  }, [rows, decryptedText])
+    setComparing(false)
+  }, [excelText, decryptedText])
 
   const cardStyle: React.CSSProperties = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }
-  const btnPrimary: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, padding: "8px 16px", borderRadius: 8, border: "none", background: "var(--accent, #7C3AED)", color: "#fff", cursor: "pointer" }
-  const fileInputStyle: React.CSSProperties = { fontSize: 12, color: "var(--text2)" }
+  const btnPrimary: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, padding: "10px 20px", borderRadius: 10, border: "none", background: "var(--accent, #7C3AED)", color: "#fff", cursor: "pointer" }
+
+  const ready = !!excelText.trim() && !!decryptedText.trim()
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "20px 24px" }}>
       <div>
         <h1 style={{ fontSize: 17, fontWeight: 800, color: "var(--text)" }}>Verifikasi Fileset</h1>
-        <p style={{ fontSize: 12, color: "var(--text3)" }}>Scan stock minus dari EDI Stock Begin, upload fileset .7z balikan DEV (auto-decrypt), lalu AI cek apakah fileset-nya beneran nyelesein koreksinya.</p>
+        <p style={{ fontSize: 12, color: "var(--text3)" }}>Upload Excel Request Fileset + fileset .7z balikan DEV, AI cek apakah fileset-nya beneran nyelesein request-nya.</p>
       </div>
 
-      {/* Step 1 */}
-      <div style={cardStyle}>
-        <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)" }}>1. Scan Stock Minus (3 file txt EDI Stock Begin)</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
-          <div>
-            <label style={{ fontSize: 11, color: "var(--text3)", display: "block", marginBottom: 4 }}>Main (WH MAIN)</label>
-            <input type="file" accept=".txt" onChange={e => setMainFile(e.target.files?.[0] || null)} style={fileInputStyle} />
-          </div>
-          <div>
-            <label style={{ fontSize: 11, color: "var(--text3)", display: "block", marginBottom: 4 }}>Gd Tambahan (WH TAMBAHAN)</label>
-            <input type="file" accept=".txt" onChange={e => setTambahanFile(e.target.files?.[0] || null)} style={fileInputStyle} />
-          </div>
-          <div>
-            <label style={{ fontSize: 11, color: "var(--text3)", display: "block", marginBottom: 4 }}>Van (WH KANVAS)</label>
-            <input type="file" accept=".txt" onChange={e => setVanFile(e.target.files?.[0] || null)} style={fileInputStyle} />
-          </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16 }}>
+        <div style={cardStyle}>
+          <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)" }}>1. Excel Request Fileset</div>
+          <Dropzone icon={<FileSpreadsheet size={28} style={{ color: "var(--text3)" }} />}
+            label="Drag & drop atau klik" hint=".xls / .xlsx" accept=".xls,.xlsx"
+            fileName={excelName} busy={excelBusy} onFile={handleExcel} />
+          {excelError && <div style={{ color: "#DC2626", fontSize: 12 }}>{excelError}</div>}
         </div>
-        {scanError && <div style={{ color: "#DC2626", fontSize: 12 }}>{scanError}</div>}
-        <button onClick={scan} disabled={scanning || !mainFile || !tambahanFile || !vanFile} style={{ ...btnPrimary, width: "fit-content", opacity: scanning || !mainFile || !tambahanFile || !vanFile ? 0.5 : 1 }}>
-          <RefreshCw size={13} /> {scanning ? "Scanning..." : "Scan Stock Minus"}
-        </button>
-        {rows.length > 0 && (
-          <div style={{ overflowX: "auto", maxHeight: 280, overflowY: "auto" }}>
-            <p style={{ fontSize: 12, color: "var(--text3)", marginBottom: 8 }}>Ditemukan <strong>{rows.length}</strong> baris stock minus.</p>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-              <thead>
-                <tr style={{ position: "sticky", top: 0, background: "var(--surface2)", textAlign: "left" }}>
-                  <th style={{ padding: "6px 8px" }}>Gudang</th>
-                  <th style={{ padding: "6px 8px" }}>PCODE</th>
-                  <th style={{ padding: "6px 8px", textAlign: "right" }}>Minus</th>
-                  <th style={{ padding: "6px 8px" }}>Tab</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={i} style={{ borderBottom: "1px solid var(--border)" }}>
-                    <td style={{ padding: "5px 8px", color: "var(--text2)" }}>{r.gudang}</td>
-                    <td style={{ padding: "5px 8px", color: "var(--text2)" }}>{r.pcode}</td>
-                    <td style={{ padding: "5px 8px", textAlign: "right", color: "var(--text2)" }}>{r.minus}</td>
-                    <td style={{ padding: "5px 8px", color: TYPE_COLOR[r.type], fontWeight: 700 }}>{TYPE_LABEL[r.type]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
 
-      {/* Step 2 */}
-      <div style={cardStyle}>
-        <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)" }}>2. Upload Fileset (.7z) — Auto-Decrypt</div>
-        <p style={{ fontSize: 12, color: "var(--text3)" }}>File .7z dikirim lewat ops-agent ke &quot;All About Fileset&quot; buat didekripsi otomatis — nggak perlu buka tab lain manual.</p>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <input type="file" accept=".7z" onChange={e => { const f = e.target.files?.[0]; if (f) decryptFileset(f) }} style={fileInputStyle} />
-          {decrypting && <span style={{ fontSize: 12, color: "var(--text3)" }}>Decrypting...</span>}
+        <div style={cardStyle}>
+          <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)" }}>2. Fileset (.7z) — Auto-Decrypt</div>
+          <Dropzone icon={<FileArchive size={28} style={{ color: "var(--text3)" }} />}
+            label="Drag & drop atau klik" hint=".7z" accept=".7z"
+            fileName={filesetName} busy={decryptBusy} onFile={handleFileset} />
+          {decryptError && <div style={{ color: "#DC2626", fontSize: 12 }}>{decryptError}</div>}
         </div>
-        {decryptError && <div style={{ color: "#DC2626", fontSize: 12 }}>{decryptError}</div>}
-        {decryptedText && (
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-              <FileArchive size={13} style={{ color: "var(--text3)" }} />
-              <span style={{ fontSize: 12, color: "var(--text2)", fontWeight: 600 }}>{decryptedName}</span>
-            </div>
-            <textarea readOnly value={decryptedText} rows={8}
-              style={{ width: "100%", boxSizing: "border-box", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface2)", color: "var(--text2)", padding: "8px 10px", fontFamily: "monospace", fontSize: 11, resize: "vertical" }} />
-          </div>
-        )}
       </div>
 
-      {/* Step 3 */}
       <div style={cardStyle}>
         <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)" }}>3. Verifikasi dengan AI</div>
         <p style={{ fontSize: 12, color: "var(--text3)" }}><strong>Ini bantuan AI, bukan jaminan pasti benar</strong> — tetap cek manual buat koreksi yang kritikal.</p>
-        {verifyError && <div style={{ color: "#DC2626", fontSize: 12 }}>{verifyError}</div>}
-        <button onClick={verify} disabled={verifying || !rows.length || !decryptedText.trim()} style={{ ...btnPrimary, width: "fit-content", opacity: verifying || !rows.length || !decryptedText.trim() ? 0.5 : 1 }}>
-          <Sparkles size={13} /> {verifying ? "AI lagi cek..." : "Verifikasi dengan AI"}
+        {compareError && <div style={{ color: "#DC2626", fontSize: 12 }}>{compareError}</div>}
+        <button onClick={compare} disabled={comparing || !ready} style={{ ...btnPrimary, width: "fit-content", opacity: comparing || !ready ? 0.5 : 1 }}>
+          <Sparkles size={14} /> {comparing ? "AI lagi cek..." : "Verifikasi dengan AI"}
         </button>
+        {!ready && !comparing && (
+          <p style={{ fontSize: 11, color: "var(--text3)", display: "flex", alignItems: "center", gap: 4 }}><Upload size={11} /> Upload Excel & fileset dulu di atas.</p>
+        )}
 
-        {verdicts && (
-          <div style={{ overflowX: "auto" }}>
-            <p style={{ fontSize: 12, color: "var(--text3)", marginBottom: 8 }}>
-              {verdicts.filter(v => v.verdict === "MATCH").length}/{verdicts.length} permintaan kebaca MATCH ke fileset ini.
-            </p>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-              <thead>
-                <tr style={{ textAlign: "left", borderBottom: "2px solid var(--border)" }}>
-                  <th style={{ padding: "6px 8px" }}>Gudang</th>
-                  <th style={{ padding: "6px 8px" }}>PCODE</th>
-                  <th style={{ padding: "6px 8px" }}>Tab</th>
-                  <th style={{ padding: "6px 8px" }}>Verdict</th>
-                  <th style={{ padding: "6px 8px" }}>Alasan AI</th>
-                </tr>
-              </thead>
-              <tbody>
-                {verdicts.map(v => {
-                  const row = rows[v.index]
-                  if (!row) return null
-                  return (
-                    <tr key={v.index} style={{ borderBottom: "1px solid var(--border)" }}>
-                      <td style={{ padding: "6px 8px", color: "var(--text2)" }}>{row.gudang}</td>
-                      <td style={{ padding: "6px 8px", color: "var(--text2)" }}>{row.pcode}</td>
-                      <td style={{ padding: "6px 8px", color: TYPE_COLOR[row.type], fontWeight: 700 }}>{TYPE_LABEL[row.type]}</td>
-                      <td style={{ padding: "6px 8px" }}>
-                        <span style={{ color: VERDICT_COLOR[v.verdict], fontWeight: 700 }}>{VERDICT_LABEL[v.verdict]}</span>
-                      </td>
-                      <td style={{ padding: "6px 8px", color: "var(--text3)" }}>{v.alasan}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+        {result && (
+          <div style={{ background: VERDICT_BG[result.verdict], borderRadius: 10, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
+            <span style={{ color: VERDICT_COLOR[result.verdict], fontWeight: 800, fontSize: 14 }}>{VERDICT_LABEL[result.verdict]}</span>
+            <p style={{ fontSize: 13, color: "var(--text)", fontWeight: 600 }}>{result.ringkasan}</p>
+            <p style={{ fontSize: 12, color: "var(--text2)" }}>{result.detail}</p>
           </div>
         )}
       </div>
