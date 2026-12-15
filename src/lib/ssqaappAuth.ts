@@ -42,6 +42,16 @@ async function loginSsQaApp(group: string, password: string): Promise<Map<string
   return jar
 }
 
+// "fetch failed" dari undici itu cuma pesan pembungkus -- alasan aslinya
+// (DNS gagal, koneksi direset/ditolak, timeout, sertifikat SSL, dst) ada
+// di e.cause. Tanpa ini cuma keliatan "fetch failed" doang (nggak
+// informatif, kejadian nyata -- user lapor pesan itu doang).
+export function describeFetchError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e)
+  const cause = e instanceof Error && e.cause ? String((e.cause as { message?: string; code?: string }).code || e.cause) : undefined
+  return `${msg}${cause ? ` (cause: ${cause})` : ""}`
+}
+
 export interface DecryptedFileset { name: string; text: string; mode: string; count: number }
 
 export async function decryptFileset(base64: string): Promise<DecryptedFileset> {

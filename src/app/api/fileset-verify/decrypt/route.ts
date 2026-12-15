@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { decryptFileset } from "@/lib/ssqaappAuth"
+import { decryptFileset, describeFetchError } from "@/lib/ssqaappAuth"
 
 // Dekripsi fileset .7z -- dipanggil LANGSUNG ke "All About Fileset"
 // (ss-qa-app.mayora.co.id, reachable dari luar, lihat ssqaappAuth.ts),
@@ -14,6 +14,6 @@ export async function POST(req: NextRequest) {
     const result = await decryptFileset(base64)
     return NextResponse.json({ ok: true, ...result })
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    return NextResponse.json({ error: describeFetchError(e) }, { status: 500 })
   }
 }
