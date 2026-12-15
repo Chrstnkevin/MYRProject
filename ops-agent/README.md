@@ -10,6 +10,10 @@ beneran SSH ke VM. Vercel/Supabase **tidak pernah** pegang kredensial SSH.
 Browser --> MYRProject (Vercel) --> [HTTPS + secret, lewat tunnel] --> ops-agent (kantor) --> SSH --> VM PHI
 ```
 
+(Fitur Verifikasi Fileset/"All About Fileset" TIDAK lewat ops-agent ini
+-- situs itu reachable langsung dari internet, jadi Vercel manggil
+langsung, lihat src/lib/ssqaappAuth.ts di repo utama.)
+
 ## Setup
 
 1. **Install Node.js 18+** di komputer/server yang dipilih (harus nyala

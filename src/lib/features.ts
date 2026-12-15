@@ -23,6 +23,7 @@ export const FEATURES: FeatureDef[] = [
   { key: "landing-admin",        label: "Sharing Knowledge",   group: "Support PHI" },
   { key: "backlog-phi",          label: "Backlog PHI",         group: "Support PHI" },
   { key: "phi-error-debugger",   label: "Error Debugger PHI",  group: "Support PHI" },
+  { key: "verify-fileset",       label: "Verifikasi Fileset",  group: "Support PHI" },
   // Data Transfer (sub-group Support PHI)
   { key: "data-transfer",        label: "Web Ficom",           group: "Data Transfer" },
   { key: "ho-transfer",          label: "Matrix HO",           group: "Data Transfer" },
