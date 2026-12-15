@@ -4,6 +4,12 @@ import PasswordGate from "../PasswordGate"
 import LandingNav from "../components/LandingNav"
 import { parseMainTxt, parseTambahanTxt, parseVanTxt, scanMinusMain, scanMinusTambahan, scanMinusKanvas, type ClassifiedRow as Row, type GudangType } from "@/lib/reqFileSetCore"
 
+type Verdict = "MATCH" | "MISMATCH" | "TIDAK_YAKIN"
+interface VerifyResult { index: number; verdict: Verdict; alasan: string }
+const VERDICT_LABEL: Record<Verdict, string> = { MATCH: "✅ Match", MISMATCH: "❌ Mismatch", TIDAK_YAKIN: "⚠️ Tidak Yakin" }
+const VERDICT_COLOR: Record<Verdict, string> = { MATCH: "#2d6a4f", MISMATCH: "#DC2626", TIDAK_YAKIN: "#D97706" }
+const VERDICT_BG: Record<Verdict, string> = { MATCH: "#2d6a4f14", MISMATCH: "#DC262614", TIDAK_YAKIN: "#D9770614" }
+
 const C = { primary: "#E8381A", dark: "#111111", gray: "#6B7280", grayLight: "#F4F4F2", border: "rgba(0,0,0,0.08)", green: "#2d6a4f", red: "#DC2626" }
 
 const TYPE_LABEL: Record<GudangType, string> = { MAIN: "WH MAIN", TAMBAHAN: "WH TAMBAHAN", KANVAS: "WH KANVAS", UNKNOWN: "? Tidak dikenali" }
@@ -32,6 +38,15 @@ export default function ReqFilesetPage() {
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState("")
   const [scanned, setScanned] = useState(false)
+
+  // Step 3 — Verifikasi Fileset (diminta user): SQL hasil fileset DEV
+  // (SUDAH di-decrypt manual lewat tool internal "All About Fileset",
+  // kita nggak pegang kunci dekripsinya) dibandingin ke `rows` hasil scan
+  // Step 2 pakai AI, lihat /api/req-fileset/verify.
+  const [sqlText, setSqlText] = useState("")
+  const [verifying, setVerifying] = useState(false)
+  const [verifyError, setVerifyError] = useState("")
+  const [verdicts, setVerdicts] = useState<VerifyResult[] | null>(null)
 
   const scan = useCallback(async () => {
     if (!mainFile || !tambahanFile || !vanFile) { setError("Upload ketiga file txt dulu (Main, Tambahan, Van)"); return }
@@ -88,6 +103,28 @@ export default function ReqFilesetPage() {
     }
   }, [mainFile, tambahanFile, vanFile, rows, tanggalRequest, picRequest, kodeSubdist, tanggalGudang, keterangan])
 
+  const verify = useCallback(async () => {
+    if (!rows.length) { setVerifyError("Belum ada baris stock minus — scan dulu di Step 2"); return }
+    if (!sqlText.trim()) { setVerifyError("Paste/upload dulu SQL fileset yang sudah di-decrypt"); return }
+    setVerifyError(""); setVerifying(true); setVerdicts(null)
+    try {
+      const res = await fetch("/api/req-fileset/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows, sqlText }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Gagal verifikasi")
+      setVerdicts(data.verdicts || [])
+    } catch (e) {
+      setVerifyError(e instanceof Error ? e.message : "Gagal verifikasi")
+    } finally {
+      setVerifying(false)
+    }
+  }, [rows, sqlText])
+
+  const handleSqlFile = async (file: File) => setSqlText(await file.text())
+
   const inputStyle: React.CSSProperties = { width: "100%", padding: "10px 12px", borderRadius: 10, border: `1.5px solid ${C.border}`, fontSize: 14, fontFamily: "inherit", boxSizing: "border-box" }
   const labelStyle: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: C.gray, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6, display: "block" }
   const cardStyle: React.CSSProperties = { background: "white", borderRadius: 18, padding: 24, border: `1px solid ${C.border}`, boxShadow: "0 2px 12px rgba(0,0,0,.04)" }
@@ -100,7 +137,7 @@ export default function ReqFilesetPage() {
         <div style={{ marginBottom: 28 }}>
           <div style={{ display: "inline-block", background: `${C.primary}12`, borderRadius: 99, padding: "5px 16px", fontSize: 12, fontWeight: 700, color: C.primary, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 12 }}>Tools</div>
           <h1 style={{ fontSize: "clamp(24px,3vw,32px)", fontWeight: 800, marginBottom: 8 }}>Form Request File Set (FS)</h1>
-          <p style={{ color: C.gray, fontSize: 14, lineHeight: 1.6 }}>Upload 3 file txt EDI Stock Begin (Main, Tambahan, Van) — otomatis di-scan cari semua PCODE yang STOCK tipe 2-nya lebih kecil dari tipe 1 (stock minus), lalu langsung diolah jadi 1 file Excel Form Request Fileset. Tanpa AI, tanpa disimpan ke database.</p>
+          <p style={{ color: C.gray, fontSize: 14, lineHeight: 1.6 }}>Upload 3 file txt EDI Stock Begin (Main, Tambahan, Van) — otomatis di-scan cari semua PCODE yang STOCK tipe 2-nya lebih kecil dari tipe 1 (stock minus), lalu langsung diolah jadi 1 file Excel Form Request Fileset. Step 1-2 tanpa AI, tanpa disimpan ke database — Step 3 (opsional) pakai AI buat bantu verifikasi fileset balikan DEV.</p>
         </div>
 
         {error && <div style={{ background: "#FEF2F2", border: `1px solid ${C.red}30`, color: C.red, borderRadius: 12, padding: "12px 16px", marginBottom: 20, fontSize: 13, fontWeight: 600, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{error}</div>}
@@ -197,6 +234,67 @@ export default function ReqFilesetPage() {
           style={{ width: "100%", background: C.green, color: "white", border: "none", borderRadius: 12, padding: "16px", fontSize: 15, fontWeight: 800, cursor: !generating && rows.length ? "pointer" : "not-allowed", opacity: !generating && rows.length ? 1 : 0.5, boxShadow: "0 8px 24px rgba(45,106,79,.3)" }}>
           {generating ? "Menyusun file Excel..." : "Generate & Download Excel"}
         </button>
+
+        {/* Step 3 — Verifikasi Fileset (AI) */}
+        {rows.length > 0 && (
+          <div style={{ ...cardStyle, marginTop: 20 }}>
+            <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>3. Verifikasi Fileset (AI) — Opsional</div>
+            <p style={{ color: C.gray, fontSize: 13, marginBottom: 14 }}>
+              Setelah tim DEV balikin fileset koreksi, dekripsi dulu manual lewat tool internal <strong>&quot;All About Fileset&quot;</strong> (kita nggak pegang kunci dekripsinya), lalu paste/upload hasil SQL plaintext-nya di sini — AI bakal cek per baris stock minus di atas, apakah SQL-nya beneran ngatasin permintaan itu. <strong>Ini bantuan AI, bukan jaminan pasti benar</strong> — tetap cek manual buat koreksi yang kritikal.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "start", marginBottom: 14 }}>
+              <textarea value={sqlText} onChange={e => setSqlText(e.target.value)} rows={6} placeholder="Paste SQL hasil decrypt fileset di sini, mis.&#10;DELETE FROM ftable175 WHERE SLSNO = '400049' AND ORDERNO = '47540767';"
+                style={{ ...inputStyle, resize: "vertical", fontFamily: "'Consolas','Menlo',monospace", fontSize: 13 }} />
+              <div>
+                <label style={{ ...labelStyle, marginBottom: 6 }}>atau upload .sql/.txt</label>
+                <input type="file" accept=".sql,.txt" onChange={e => { const f = e.target.files?.[0]; if (f) handleSqlFile(f) }} style={{ fontSize: 13 }} />
+              </div>
+            </div>
+
+            {verifyError && <div style={{ background: "#FEF2F2", border: `1px solid ${C.red}30`, color: C.red, borderRadius: 10, padding: "10px 14px", marginBottom: 14, fontSize: 13, fontWeight: 600 }}>{verifyError}</div>}
+
+            <button onClick={verify} disabled={verifying || !sqlText.trim()}
+              style={{ background: C.dark, color: "white", border: "none", borderRadius: 10, padding: "10px 20px", fontSize: 14, fontWeight: 700, cursor: !verifying && sqlText.trim() ? "pointer" : "not-allowed", opacity: !verifying && sqlText.trim() ? 1 : 0.5 }}>
+              {verifying ? "AI lagi cek..." : "Verifikasi dengan AI"}
+            </button>
+
+            {verdicts && (
+              <div style={{ marginTop: 18, overflowX: "auto" }}>
+                <p style={{ fontSize: 13, color: C.gray, marginBottom: 10 }}>
+                  {verdicts.filter(v => v.verdict === "MATCH").length}/{verdicts.length} permintaan kebaca MATCH ke SQL fileset ini.
+                </p>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ borderBottom: `2px solid ${C.border}` }}>
+                      <th style={{ textAlign: "left", padding: "6px 8px" }}>Gudang</th>
+                      <th style={{ textAlign: "left", padding: "6px 8px" }}>PCODE</th>
+                      <th style={{ textAlign: "left", padding: "6px 8px" }}>Tab</th>
+                      <th style={{ textAlign: "left", padding: "6px 8px" }}>Verdict</th>
+                      <th style={{ textAlign: "left", padding: "6px 8px" }}>Alasan AI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {verdicts.map(v => {
+                      const row = rows[v.index]
+                      if (!row) return null
+                      return (
+                        <tr key={v.index} style={{ borderBottom: `1px solid ${C.border}` }}>
+                          <td style={{ padding: "6px 8px" }}>{row.gudang}</td>
+                          <td style={{ padding: "6px 8px" }}>{row.pcode}</td>
+                          <td style={{ padding: "6px 8px", color: TYPE_COLOR[row.type], fontWeight: 700 }}>{TYPE_LABEL[row.type]}</td>
+                          <td style={{ padding: "6px 8px" }}>
+                            <span style={{ background: VERDICT_BG[v.verdict], color: VERDICT_COLOR[v.verdict], padding: "3px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>{VERDICT_LABEL[v.verdict]}</span>
+                          </td>
+                          <td style={{ padding: "6px 8px", color: C.gray }}>{v.alasan}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

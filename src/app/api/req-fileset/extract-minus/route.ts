@@ -1,27 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { classifyGudang, type ClassifiedRow } from "@/lib/reqFileSet"
-
-// Model "thinking" (qwen3.6-27b) kadang membungkus jawaban dalam blok
-// <think>...</think> dan/atau code fence ```json ... ``` sebelum JSON
-// asli-nya. Buang reasoning block dulu, lalu ambil isi fence kalau ada,
-// baru scan kurung siku secara bertingkat (bukan regex greedy) supaya
-// tidak ke-tarik teks lain yang kebetulan mengandung "]".
-function extractJsonArray(text: string): string | null {
-  const stripped = text.replace(/<think>[\s\S]*?<\/think>/gi, "")
-  const fence = stripped.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  const candidate = fence ? fence[1] : stripped
-  const start = candidate.indexOf("[")
-  if (start === -1) return null
-  let depth = 0
-  for (let i = start; i < candidate.length; i++) {
-    if (candidate[i] === "[") depth++
-    else if (candidate[i] === "]") {
-      depth--
-      if (depth === 0) return candidate.slice(start, i + 1)
-    }
-  }
-  return null
-}
+import { classifyGudang, extractJsonArray, type ClassifiedRow } from "@/lib/reqFileSet"
 
 // Baca screenshot "Matrix Information — Ada Stock Minus" (baris format
 // "Gudang : X, Pcode : Y : Z") pakai model vision Groq — pola sama seperti
