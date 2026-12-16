@@ -32,6 +32,11 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# ".env*" di atas (tanpa leading slash) ikut nge-match SEMUA level folder,
+# bukan cuma root -- diam-diam nge-block ops-agent/.env.example (file
+# CONTOH yang justru harus ke-commit, bukan secret) dari pernah ke-add ke
+# git sama sekali. Ketauan user: fresh clone nggak punya file itu.
+!ops-agent/.env.example
 
 # vercel
 .vercel
