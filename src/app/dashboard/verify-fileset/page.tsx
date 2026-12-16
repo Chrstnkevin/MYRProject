@@ -4,9 +4,11 @@
 // dari proses manual lain — formatnya TERNYATA variatif di real-world,
 // BUKAN cuma stock-minus PCODE/STOCK, lihat contoh user "Delete Farcndn
 // karena paycode blank" yang nunjuk DOCNO/INVNO) + upload fileset .7z
-// (auto-decrypt lewat panggilan langsung ke "All About Fileset", lihat
-// src/lib/ssqaappAuth.ts) → AI baca bebas isi Excel (Keterangan + data
-// pendukung) dibanding ke SQL fileset, 1 verdict keseluruhan.
+// (auto-decrypt lewat relay ops-agent ke "All About Fileset" --
+// dikonfirmasi dari tes live Vercel, situs ini connect timeout kalau
+// dipanggil langsung dari IP datacenter Vercel, lihat ops-agent/src/
+// ssqaapp.js) → AI baca bebas isi Excel (Keterangan + data pendukung)
+// dibanding ke SQL fileset, 1 verdict keseluruhan.
 //
 // SEBELUMNYA coba wajibin upload 3 file txt EDI Stock Begin + scan
 // terstruktur (ClassifiedRow[]) — KETERLALU SEMPIT buat kasus nyata,

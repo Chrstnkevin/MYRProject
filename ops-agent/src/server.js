@@ -3,9 +3,12 @@ import express from "express"
 import { execOnTarget, shQuote } from "./ssh.js"
 import { getService } from "./config.js"
 import { startSession, stopSession, isActive, restoreSessionsOnBoot } from "./sessions.js"
+import { decryptFileset } from "./ssqaapp.js"
 
 const app = express()
-app.use(express.json())
+// default express.json() limit (100kb) kekecilan buat body base64 isi
+// file .7z (lihat /fileset/decrypt) -- dinaikin ke 25mb.
+app.use(express.json({ limit: "25mb" }))
 
 const PORT = process.env.PORT || 8787
 const AGENT_SECRET = process.env.AGENT_SECRET
@@ -74,6 +77,19 @@ app.post("/debug/stop", asyncHandler(async (req, res) => {
   if (!targetKey || !serviceKey) return res.status(400).json({ error: "targetKey & serviceKey wajib" })
   await stopSession(targetKey, serviceKey)
   res.json({ ok: true })
+}))
+
+// Relay "All About Fileset" (lihat ssqaapp.js) -- login + extract7z
+// doang (scope dipersempit, diminta user), BUKAN replikasi fitur Bank/
+// Run Query (yang butuh akses database tiap VM distributor). Dipakai
+// lagi setelah kebukti dari tes live Vercel: situs ini reachable dari
+// WiFi/internet biasa TAPI nge-timeout (UND_ERR_CONNECT_TIMEOUT) kalau
+// dipanggil dari IP datacenter Vercel -- sama persis pola Logix.
+app.post("/fileset/decrypt", asyncHandler(async (req, res) => {
+  const { base64 } = req.body || {}
+  if (!base64) return res.status(400).json({ error: "base64 wajib diisi" })
+  const result = await decryptFileset(base64)
+  res.json({ ok: true, ...result })
 }))
 
 restoreSessionsOnBoot()
