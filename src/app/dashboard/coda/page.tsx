@@ -30,7 +30,13 @@ interface CodaRowItem { id: string; name?: string; values: Record<string, unknow
 // Supabase lewat /api/superhuman-cache. `matcher`/`pageNameHint` di
 // bawah ini HARUS tetap sinkron manual sama SUPERHUMAN_TABLES di
 // superhumanSync.ts.
-interface TabDef { key: string; label: string; matcher: (name: string) => boolean; pageNameHint?: string }
+// `sourceKey` dipakai KHUSUS buat tab turunan (mis. "Scoring Kevin") yang
+// datanya sebenernya nyomot dari table lain yang UDAH disync (bukan table
+// baru sendiri) -- biar nggak perlu daftar table baru lagi ke
+// SUPERHUMAN_TABLES (superhumanSync.ts) cuma buat nge-filter data yang
+// udah ada. Kalau `sourceKey` diisi, `matcher`/`pageNameHint` tab itu
+// nggak dipakai (boleh fungsi kosong/placeholder).
+interface TabDef { key: string; label: string; matcher: (name: string) => boolean; pageNameHint?: string; sourceKey?: string }
 
 // Nama table dicocokkan longgar (bukan exact match ketat) biar tetep
 // jalan walau ada sedikit variasi penamaan di Coda-nya nanti.
@@ -47,6 +53,12 @@ const TABS: TabDef[] = [
   // dst) — pageNameHint "yona" buat disambiguasi, dikonfirmasi user
   // page-nya namanya "Yona Monitoring Doc".
   { key: "semua-dokumen", label: "Semua Dokumen", matcher: n => n.trim().toLowerCase().startsWith("list monitoring"), pageNameHint: "yona" },
+  // Diminta user: dokumen BR PIC Christian Kevin, Status Dev udah
+  // OK+NOTE/PILOT/RELEASE, TAPI Bobot Testing PIC 1 & PIC 2 keduanya
+  // masih kosong -- gampangnya "udah lewat tahap dev tapi scoring Kevin
+  // belum diisi". Data-nya numpang dari table "Semua Dokumen" yang sama
+  // (lihat `sourceKey`), bukan sync table baru.
+  { key: "scoring-kevin", label: "Scoring Kevin", matcher: () => false, sourceKey: "semua-dokumen" },
 ]
 
 // Grouping Plan Pilot by "User"/"User Request" DIBUANG — 1 batch
@@ -898,7 +910,7 @@ export default function CodaPage() {
       .catch(e => console.error("[CODA] Gagal fetch /api/coda/drive-docs:", e))
   }, [])
 
-  useEffect(() => { loadTab(activeTab) }, [activeTab]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadTab(TABS.find(t => t.key === activeTab)?.sourceKey ?? activeTab) }, [activeTab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Data dibaca dari cache Supabase (/api/superhuman-cache), DIISI
   // terjadwal lewat cron ke /api/superhuman-sync (lihat
@@ -943,17 +955,18 @@ export default function CodaPage() {
   }
 
   const tab = TABS.find(t => t.key === activeTab)!
-  const rows = rowsByTab[activeTab] || []
-  const lastSyncedAt = lastSyncedByTab[activeTab] || null
-  const isLoading = loading[activeTab]
-  const error = errorByTab[activeTab]
+  const dataKey = tab.sourceKey ?? activeTab
+  const rows = rowsByTab[dataKey] || []
+  const lastSyncedAt = lastSyncedByTab[dataKey] || null
+  const isLoading = loading[dataKey]
+  const error = errorByTab[dataKey]
 
   const columns = collectColumns(rows)
   // Kolom yang DITAMPILIN di tabel Semua Dokumen (kurasi, lihat
   // SEMUA_DOKUMEN_PREVIEW_COLS) — BEDA dari `columns` di atas yang tetap
   // dipakai apa adanya buat search box (biar tetap bisa ketemu dokumen
   // lewat kata di kolom yang nggak ditampilin, mis. Description).
-  const { found: docFoundCols, missing: docMissingColumns } = activeTab === "semua-dokumen" ? resolveColumns(rows, SEMUA_DOKUMEN_PREVIEW_COLS) : { found: [], missing: [] }
+  const { found: docFoundCols, missing: docMissingColumns } = (activeTab === "semua-dokumen" || activeTab === "scoring-kevin") ? resolveColumns(rows, SEMUA_DOKUMEN_PREVIEW_COLS) : { found: [], missing: [] }
 
   // Khusus tab Plan Pilot: SATU tabel isi semua baris (grouping by
   // User/User Request DIBUANG, lihat catatan di PLAN_PILOT_PREVIEW_COLS),
@@ -1122,7 +1135,7 @@ export default function CodaPage() {
           {rows.length > 0 ? `${rows.length.toLocaleString("id-ID")} baris · ` : ""}
           {formatRelativeSync(lastSyncedAt)}
         </span>
-        <button onClick={() => loadTab(activeTab, true)} disabled={isLoading}
+        <button onClick={() => loadTab(dataKey, true)} disabled={isLoading}
           style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface2)", cursor: "pointer", fontSize: 11, color: "var(--text2)", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5 }}>
           {isLoading ? <Loader2 size={12} style={{ animation: "spin 0.8s linear infinite" }} /> : <RefreshCw size={12} />} Refresh
         </button>
@@ -1250,7 +1263,34 @@ export default function CodaPage() {
             <AdopTable rows={adopRows} columnOrder={adopFoundCols} docRefKey={adopDocRefKey} statusKey={adopStatusDevKey} planPilotKey={adopPlanPilotKey} companyFiles={driveFiles[adopActive.key.toUpperCase()] || []} />
           </div>
         </>
-      ) : !error && (() => {
+      ) : !error && activeTab === "scoring-kevin" ? (() => {
+        // Diminta user: BR PIC Christian Kevin, Status Dev udah
+        // OK+NOTE/PILOT/RELEASE (exact match, bukan substring — beda dari
+        // statusBucket() yang lebih longgar), TAPI Bobot Testing PIC 1 &
+        // PIC 2 keduanya masih kosong. `rows` di sini = SEMUA baris
+        // "Semua Dokumen" (lihat `dataKey`/`sourceKey`), belum difilter.
+        const targetStatuses = ["OK+NOTE", "PILOT", "RELEASE"]
+        const scoringKevinRows = rows.filter(r => {
+          const pic = getFieldValue(r.values, "BR PIC").trim().toLowerCase()
+          if (pic !== "christian kevin") return false
+          const status = getFieldValue(r.values, "Status Dev").trim().toUpperCase()
+          if (!targetStatuses.includes(status)) return false
+          return !getFieldValue(r.values, "bobot testing PIC 1") && !getFieldValue(r.values, "bobot testing PIC 2")
+        })
+        return (
+          <>
+            <StatTileRow total={scoringKevinRows.length} statusValues={scoringKevinRows.map(r => getFieldValue(r.values, "Status Dev"))} />
+            {docMissingColumns.length > 0 && (
+              <p style={{ fontSize: 10, color: "#92400E", background: "#FEF3C7", borderRadius: 8, padding: "6px 10px" }}>
+                Kolom nggak ketemu di data: {docMissingColumns.join(", ")} — kemungkinan nama aslinya beda di table &quot;Semua Dokumen&quot;.
+              </p>
+            )}
+            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
+              <DynamicTable rows={scoringKevinRows} columns={docFoundCols} />
+            </div>
+          </>
+        )
+      })() : !error && (() => {
         const docBrPicOptions = Array.from(new Set(rows.map(r => getFieldValue(r.values, "BR PIC")).filter(Boolean))).sort()
         const brPicFilteredRows = docBrPicFilter ? rows.filter(r => getFieldValue(r.values, "BR PIC") === docBrPicFilter) : rows
 
