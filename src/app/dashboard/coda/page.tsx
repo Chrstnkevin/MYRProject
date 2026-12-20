@@ -61,9 +61,8 @@ const TABS: TabDef[] = [
   // di bawah). Data-nya numpang dari table "Semua Dokumen" yang sama
   // (lihat `sourceKey`), bukan sync table baru.
   { key: "scoring-kevin", label: "Scoring Kevin", matcher: () => false, sourceKey: "semua-dokumen" },
-  // Diminta user: audit data quality — dokumen yang "Year Done"-nya
-  // masih kosong, LEPAS dari BR PIC/Status (beda dari "Scoring Kevin"
-  // yang spesifik tugas Kevin). Sumbernya sama ("semua-dokumen").
+  // Diminta user: dokumen BR PIC-nya Kevin yang "Year Done"-nya masih
+  // kosong. Sumbernya sama ("semua-dokumen").
   { key: "year-done-kosong", label: "Year Done Kosong", matcher: () => false, sourceKey: "semua-dokumen" },
 ]
 
@@ -1332,9 +1331,14 @@ export default function CodaPage() {
           </>
         )
       })() : !error && activeTab === "year-done-kosong" ? (() => {
-        // Diminta user: audit data quality -- semua dokumen (lepas dari
-        // BR PIC/Status) yang "Year Done"-nya masih kosong.
-        const yearDoneKosongRows = rows.filter(r => !getFieldValue(r.values, "Year Done"))
+        // Diminta user: dokumen BR PIC-nya Kevin yang "Year Done"-nya
+        // masih kosong (awalnya dibikin lepas dari BR PIC, TAPI user
+        // minta dibatasi ke Kevin juga, sama kayak tab Scoring Kevin).
+        const yearDoneKosongRows = rows.filter(r => {
+          const pic = getFieldValue(r.values, "BR PIC").toLowerCase()
+          if (!pic.includes("kevin")) return false
+          return !getFieldValue(r.values, "Year Done")
+        })
         return (
           <>
             <StatTileRow total={yearDoneKosongRows.length} statusValues={yearDoneKosongRows.map(r => getFieldValue(r.values, "Status Dev"))} />
