@@ -175,6 +175,35 @@ function buildAdopReportText(rows: CodaRowItem[], docRefKey?: string, statusKey?
   return lines.join("\n")
 }
 
+// Sama kayak buildAdopReportText(), tapi grouping-nya per STATUS DEV
+// (bukan per Request/project) -- biar semua dokumen yang statusnya sama,
+// mis. semua yang "OPEN", kekumpul jadi 1 group yang bisa dicopy sekaligus.
+function buildAdopReportByStatusText(rows: CodaRowItem[], docRefKey?: string, statusKey?: string): string {
+  const order: string[] = []
+  const groups = new Map<string, string[]>()
+  for (const r of rows) {
+    const docs = docRefKey ? toDocRefArray(r.values?.[docRefKey]) : []
+    const statuses = statusKey ? toStatusArray(r.values?.[statusKey]) : []
+    const n = Math.max(1, docs.length, statuses.length)
+    for (let i = 0; i < n; i++) {
+      const doc = cellItemText(docs[i])
+      const status = cellItemText(statuses[i])
+      if (!doc && !status) continue
+      const label = status || "(Belum Ada Status)"
+      if (!groups.has(label)) { groups.set(label, []); order.push(label) }
+      groups.get(label)!.push(doc || "(tanpa dokumen)")
+    }
+  }
+  order.sort((a, b) => groups.get(b)!.length - groups.get(a)!.length)
+  const lines: string[] = []
+  order.forEach((status, idx) => {
+    if (idx > 0) lines.push("")
+    lines.push(`${status} (${groups.get(status)!.length}):`)
+    for (const item of groups.get(status)!) lines.push(`· ${item}`)
+  })
+  return lines.join("\n")
+}
+
 // Kolom multi-select/person-reference (mis. "Status Dev", "Plan Pilot",
 // "PIC Apps") balik dari Coda bukan string biasa — bisa array (kosong
 // kalau belum keisi) atau objek {name: ...} (kolom orang/row lain).
@@ -830,6 +859,8 @@ export default function CodaPage() {
   const [docBrPicFilter, setDocBrPicFilter] = useState("")
   const [planPilotReportText, setPlanPilotReportText] = useState<string | null>(null)
   const [adopReportText, setAdopReportText] = useState<string | null>(null)
+  const [adopReportStatusText, setAdopReportStatusText] = useState<string | null>(null)
+  const [adopReportTab, setAdopReportTab] = useState<"request" | "status">("request")
   // Popup "Form Release (Excel)" — data di sini SELALU diprefill dari
   // Coda (lihat openReportExcelModal), tapi semuanya EDITABLE sebelum
   // di-generate (diminta user: "saya bisa edit valuenya terus klik
@@ -1174,7 +1205,11 @@ export default function CodaPage() {
                   {adopSprintOptions.map(v => <option key={v} value={v}>{v}</option>)}
                 </select>
               )}
-              <button onClick={() => setAdopReportText(buildAdopReportText(adopRows, adopDocRefKey, adopStatusDevKey))}
+              <button onClick={() => {
+                  setAdopReportText(buildAdopReportText(adopRows, adopDocRefKey, adopStatusDevKey))
+                  setAdopReportStatusText(buildAdopReportByStatusText(adopRows, adopDocRefKey, adopStatusDevKey))
+                  setAdopReportTab("request")
+                }}
                 disabled={adopRows.length === 0}
                 style={{ flexShrink: 0, padding: "7px 14px", borderRadius: 8, border: "none", background: adopRows.length > 0 ? "var(--accent)" : "var(--surface2)", cursor: adopRows.length > 0 ? "pointer" : "not-allowed", opacity: adopRows.length > 0 ? 1 : 0.5, fontSize: 11, color: adopRows.length > 0 ? "white" : "var(--text3)", fontFamily: "inherit", fontWeight: 700, whiteSpace: "nowrap" }}>
                 📋 Buat Report
@@ -1320,16 +1355,29 @@ export default function CodaPage() {
 
       {adopReportText !== null && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}
-          onClick={() => setAdopReportText(null)}>
+          onClick={() => { setAdopReportText(null); setAdopReportStatusText(null) }}>
           <div onClick={e => e.stopPropagation()} style={{ background: "var(--surface)", borderRadius: 14, width: "100%", maxWidth: 560, maxHeight: "80vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <span style={{ fontSize: 14, fontWeight: 800, color: "var(--text)" }}>📋 Report ADOP ({adopActive.label})</span>
-              <button onClick={() => setAdopReportText(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text3)", fontSize: 18 }}>✕</button>
+              <button onClick={() => { setAdopReportText(null); setAdopReportStatusText(null) }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text3)", fontSize: 18 }}>✕</button>
             </div>
-            <textarea readOnly value={adopReportText}
+            <div style={{ display: "flex", gap: 6, padding: "10px 18px 0" }}>
+              {([["request", "Per Request"], ["status", "Per Status"]] as const).map(([key, label]) => (
+                <button key={key} onClick={() => setAdopReportTab(key)}
+                  style={{
+                    padding: "6px 12px", borderRadius: "8px 8px 0 0", border: "none", cursor: "pointer",
+                    fontFamily: "inherit", fontSize: 11, fontWeight: 700,
+                    background: adopReportTab === key ? "var(--accent)" : "var(--surface2)",
+                    color: adopReportTab === key ? "white" : "var(--text3)",
+                  }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <textarea readOnly value={adopReportTab === "request" ? adopReportText : (adopReportStatusText ?? "")}
               style={{ flex: 1, padding: "14px 18px", fontSize: 12, color: "var(--text)", background: "var(--surface)", border: "none", outline: "none", resize: "none", fontFamily: "inherit", lineHeight: 1.6, minHeight: 240 }} />
             <div style={{ padding: "10px 18px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end" }}>
-              <button onClick={() => navigator.clipboard.writeText(adopReportText)}
+              <button onClick={() => navigator.clipboard.writeText(adopReportTab === "request" ? adopReportText : (adopReportStatusText ?? ""))}
                 style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "var(--accent)", color: "white", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                 Copy ke Clipboard
               </button>
