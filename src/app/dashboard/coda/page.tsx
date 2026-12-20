@@ -1255,16 +1255,18 @@ export default function CodaPage() {
           </div>
         </>
       ) : !error && activeTab === "scoring-kevin" ? (() => {
-        // Filter PERSIS formula asli di Coda (dikasih user, lihat
-        // "Kevin's Task Documents" view): BR PIC CONTAINS "Kevin" (bukan
-        // exact match — satu baris bisa punya beberapa BR PIC), Status
-        // Dev salah satu dari Pilot/Release/READY TO PILOT/OK + NOTE
-        // (PERHATIKAN spasi di "OK + NOTE", BUKAN "OK+NOTE" — ini yang
-        // bikin filter versi awal selalu 0 hasil), DAN salah SATU (OR,
-        // bukan keduanya/AND) dari Bobot Testing PIC 1/PIC 2 masih
-        // kosong. "Year Request"/"Doc. Type" di formula asli nggak
-        // dipakai di sini — itu dropdown filter interaktif punya Achmad
-        // di Coda-nya, bukan aturan bisnis tetap.
+        // Filter dasarnya dari formula Coda asli (BR PIC CONTAINS "Kevin",
+        // Status Dev salah satu Pilot/Release/READY TO PILOT/OK + NOTE —
+        // PERHATIKAN spasi di "OK + NOTE") — TAPI bagian "Bobot kosong"
+        // diperbaiki dari formula literalnya: formula asli OR polos
+        // (IsBlank(Bobot1) OR IsBlank(Bobot2)) bikin baris yang Testing
+        // PIC 2-nya emang nggak diisi sama sekali (1 reviewer doang)
+        // ikut muncul terus walau Bobot PIC 1-nya UDAH dinilai — ketauan
+        // user: baris yang Bobot Testing PIC 1-nya udah keisi (mis. "7")
+        // masih nongol gara-gara Bobot PIC 2 trivially kosong (nggak ada
+        // Testing PIC 2 buat dinilai). Sekarang 1 slot cuma dianggap
+        // "belum dinilai" kalau ADA Testing PIC-nya TAPI Bobot-nya masih
+        // kosong — slot yang emang nggak ada PIC-nya nggak dihitung.
         const targetStatuses = ["PILOT", "RELEASE", "READY TO PILOT", "OK + NOTE"]
         // Funnel dipecah per tahap (bukan 1 filter panjang) KHUSUS biar
         // kelihatan tahap mana yang kebocoran kalau hasilnya nggak sesuai
@@ -1272,11 +1274,15 @@ export default function CodaPage() {
         // ini nunjukin persis di tahap mana jumlahnya nggak ngerucut).
         const picMatches = rows.filter(r => getFieldValue(r.values, "BR PIC").toLowerCase().includes("kevin"))
         const picStatusMatches = picMatches.filter(r => targetStatuses.includes(getFieldValue(r.values, "Status Dev").trim().toUpperCase()))
-        const scoringKevinRows = picStatusMatches.filter(r => !getFieldValue(r.values, "bobot testing PIC 1") || !getFieldValue(r.values, "bobot testing PIC 2"))
+        const scoringKevinRows = picStatusMatches.filter(r => {
+          const needsPic1 = !!getFieldValue(r.values, "Testing PIC 1") && !getFieldValue(r.values, "bobot testing PIC 1")
+          const needsPic2 = !!getFieldValue(r.values, "Testing PIC 2") && !getFieldValue(r.values, "bobot testing PIC 2")
+          return needsPic1 || needsPic2
+        })
         return (
           <>
             <p style={{ fontSize: 10, color: "var(--text3)" }}>
-              {rows.length.toLocaleString("id-ID")} total → BR PIC &quot;Kevin&quot;: {picMatches.length.toLocaleString("id-ID")} → Status Pilot/Release/Ready to Pilot/OK + Note: {picStatusMatches.length.toLocaleString("id-ID")} → Bobot kosong: {scoringKevinRows.length.toLocaleString("id-ID")}
+              {rows.length.toLocaleString("id-ID")} total → BR PIC &quot;Kevin&quot;: {picMatches.length.toLocaleString("id-ID")} → Status Pilot/Release/Ready to Pilot/OK + Note: {picStatusMatches.length.toLocaleString("id-ID")} → Belum dinilai: {scoringKevinRows.length.toLocaleString("id-ID")}
             </p>
             <StatTileRow total={scoringKevinRows.length} statusValues={scoringKevinRows.map(r => getFieldValue(r.values, "Status Dev"))} />
             {docMissingColumns.length > 0 && (
@@ -1310,7 +1316,9 @@ export default function CodaPage() {
         const scoringGaps = rows.filter(r => {
           const pic = getFieldValue(r.values, "BR PIC").toLowerCase()
           if (!pic.includes("kevin")) return false
-          return !getFieldValue(r.values, "bobot testing PIC 1") || !getFieldValue(r.values, "bobot testing PIC 2")
+          const needsPic1 = !!getFieldValue(r.values, "Testing PIC 1") && !getFieldValue(r.values, "bobot testing PIC 1")
+          const needsPic2 = !!getFieldValue(r.values, "Testing PIC 2") && !getFieldValue(r.values, "bobot testing PIC 2")
+          return needsPic1 || needsPic2
         })
 
         return (
@@ -1318,18 +1326,20 @@ export default function CodaPage() {
             {scoringGaps.length > 0 && (
               <div style={{ background: "#FEF3C7", border: "1px solid #FDE68A", borderRadius: 12, padding: "14px 16px" }}>
                 <div style={{ fontSize: 12, fontWeight: 800, color: "#92400E", marginBottom: 10 }}>
-                  ⚠️ Scoring belum diisi — BR PIC: Christian Kevin ({scoringGaps.length})
+                  ⚠️ Scoring belum diisi — BR PIC: Kevin ({scoringGaps.length})
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   {scoringGaps.map(r => {
+                    const hasPic1 = !!getFieldValue(r.values, "Testing PIC 1")
+                    const hasPic2 = !!getFieldValue(r.values, "Testing PIC 2")
                     const b1 = getFieldValue(r.values, "bobot testing PIC 1")
                     const b2 = getFieldValue(r.values, "bobot testing PIC 2")
                     return (
                       <div key={r.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--surface)", borderRadius: 8, padding: "8px 10px", fontSize: 11.5 }}>
                         <span style={{ color: "var(--text)", fontWeight: 600 }}>{r.name || getFieldValue(r.values, "Doc. Name") || getFieldValue(r.values, "Doc. No.") || "(tanpa nama)"}</span>
                         <span style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                          {!b1 && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#FEE2E2", color: "#991B1B", fontWeight: 700, fontSize: 10 }}>PIC 1 belum</span>}
-                          {!b2 && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#FEE2E2", color: "#991B1B", fontWeight: 700, fontSize: 10 }}>PIC 2 belum</span>}
+                          {hasPic1 && !b1 && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#FEE2E2", color: "#991B1B", fontWeight: 700, fontSize: 10 }}>PIC 1 belum</span>}
+                          {hasPic2 && !b2 && <span style={{ padding: "2px 8px", borderRadius: 999, background: "#FEE2E2", color: "#991B1B", fontWeight: 700, fontSize: 10 }}>PIC 2 belum</span>}
                         </span>
                       </div>
                     )
