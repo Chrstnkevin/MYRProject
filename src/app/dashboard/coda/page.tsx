@@ -61,7 +61,8 @@ const TABS: TabDef[] = [
   // di bawah). Data-nya numpang dari table "Semua Dokumen" yang sama
   // (lihat `sourceKey`), bukan sync table baru.
   { key: "scoring-kevin", label: "Scoring Kevin", matcher: () => false, sourceKey: "semua-dokumen" },
-  // Diminta user: dokumen BR PIC-nya Kevin yang "Year Done"-nya masih
+  // Diminta user: dokumen BR PIC-nya Kevin, Status Dev salah satu
+  // Pilot/Release/Open Pilot/Open Release, yang "Year Done"-nya masih
   // kosong. Sumbernya sama ("semua-dokumen").
   { key: "year-done-kosong", label: "Year Done Kosong", matcher: () => false, sourceKey: "semua-dokumen" },
 ]
@@ -1331,12 +1332,15 @@ export default function CodaPage() {
           </>
         )
       })() : !error && activeTab === "year-done-kosong" ? (() => {
-        // Diminta user: dokumen BR PIC-nya Kevin yang "Year Done"-nya
-        // masih kosong (awalnya dibikin lepas dari BR PIC, TAPI user
-        // minta dibatasi ke Kevin juga, sama kayak tab Scoring Kevin).
+        // Diminta user: dokumen BR PIC-nya Kevin, Status Dev salah satu
+        // Pilot/Release/Open Pilot/Open Release, yang "Year Done"-nya
+        // masih kosong.
+        const yearDoneTargetStatuses = ["PILOT", "RELEASE", "OPEN PILOT", "OPEN RELEASE"]
         const yearDoneKosongRows = rows.filter(r => {
           const pic = getFieldValue(r.values, "BR PIC").toLowerCase()
           if (!pic.includes("kevin")) return false
+          const status = getFieldValue(r.values, "Status Dev").trim().toUpperCase()
+          if (!yearDoneTargetStatuses.includes(status)) return false
           return !getFieldValue(r.values, "Year Done")
         })
         return (
