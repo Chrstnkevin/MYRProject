@@ -1266,15 +1266,18 @@ export default function CodaPage() {
         // dipakai di sini — itu dropdown filter interaktif punya Achmad
         // di Coda-nya, bukan aturan bisnis tetap.
         const targetStatuses = ["PILOT", "RELEASE", "READY TO PILOT", "OK + NOTE"]
-        const scoringKevinRows = rows.filter(r => {
-          const pic = getFieldValue(r.values, "BR PIC").toLowerCase()
-          if (!pic.includes("kevin")) return false
-          const status = getFieldValue(r.values, "Status Dev").trim().toUpperCase()
-          if (!targetStatuses.includes(status)) return false
-          return !getFieldValue(r.values, "bobot testing PIC 1") || !getFieldValue(r.values, "bobot testing PIC 2")
-        })
+        // Funnel dipecah per tahap (bukan 1 filter panjang) KHUSUS biar
+        // kelihatan tahap mana yang kebocoran kalau hasilnya nggak sesuai
+        // ekspektasi (diminta user: "kenapa tampil semua data" — breakdown
+        // ini nunjukin persis di tahap mana jumlahnya nggak ngerucut).
+        const picMatches = rows.filter(r => getFieldValue(r.values, "BR PIC").toLowerCase().includes("kevin"))
+        const picStatusMatches = picMatches.filter(r => targetStatuses.includes(getFieldValue(r.values, "Status Dev").trim().toUpperCase()))
+        const scoringKevinRows = picStatusMatches.filter(r => !getFieldValue(r.values, "bobot testing PIC 1") || !getFieldValue(r.values, "bobot testing PIC 2"))
         return (
           <>
+            <p style={{ fontSize: 10, color: "var(--text3)" }}>
+              {rows.length.toLocaleString("id-ID")} total → BR PIC &quot;Kevin&quot;: {picMatches.length.toLocaleString("id-ID")} → Status Pilot/Release/Ready to Pilot/OK + Note: {picStatusMatches.length.toLocaleString("id-ID")} → Bobot kosong: {scoringKevinRows.length.toLocaleString("id-ID")}
+            </p>
             <StatTileRow total={scoringKevinRows.length} statusValues={scoringKevinRows.map(r => getFieldValue(r.values, "Status Dev"))} />
             {docMissingColumns.length > 0 && (
               <p style={{ fontSize: 10, color: "#92400E", background: "#FEF3C7", borderRadius: 8, padding: "6px 10px" }}>
