@@ -61,6 +61,10 @@ const TABS: TabDef[] = [
   // di bawah). Data-nya numpang dari table "Semua Dokumen" yang sama
   // (lihat `sourceKey`), bukan sync table baru.
   { key: "scoring-kevin", label: "Scoring Kevin", matcher: () => false, sourceKey: "semua-dokumen" },
+  // Diminta user: audit data quality — dokumen yang "Year Done"-nya
+  // masih kosong, LEPAS dari BR PIC/Status (beda dari "Scoring Kevin"
+  // yang spesifik tugas Kevin). Sumbernya sama ("semua-dokumen").
+  { key: "year-done-kosong", label: "Year Done Kosong", matcher: () => false, sourceKey: "semua-dokumen" },
 ]
 
 // Grouping Plan Pilot by "User"/"User Request" DIBUANG — 1 batch
@@ -111,6 +115,16 @@ const ADOP_PREVIEW_COLS = ["KPI", "Request", "Doc. Ref.", "Plan Pilot", "Status 
 // di-preview).
 const SEMUA_DOKUMEN_PREVIEW_COLS = [
   "Doc. No.", "Doc. Name", "Status Dev", "Status Project", "Project",
+  "BR PIC", "Dev PIC", "Release", "Year Done",
+  "Testing PIC 1", "Bobot Testing PIC 1", "Testing PIC 2", "Bobot Testing PIC 2",
+]
+
+// Sama kayak SEMUA_DOKUMEN_PREVIEW_COLS, tapi "User" (tim: PHI/SCP/HSJ/
+// MT dkk) ditambahin (diminta user) — khusus tab "Scoring Kevin", nggak
+// diubah di SEMUA_DOKUMEN_PREVIEW_COLS biar tab Semua Dokumen nggak
+// ikut berubah tampilannya.
+const SCORING_KEVIN_PREVIEW_COLS = [
+  "Doc. No.", "Doc. Name", "Status Dev", "Status Project", "Project", "User",
   "BR PIC", "Dev PIC", "Release", "Year Done",
   "Testing PIC 1", "Bobot Testing PIC 1", "Testing PIC 2", "Bobot Testing PIC 2",
 ]
@@ -858,6 +872,9 @@ export default function CodaPage() {
   // Filter dropdown "BR PIC" buat tab Semua Dokumen (diminta user) — ""
   // = semua, nggak difilter.
   const [docBrPicFilter, setDocBrPicFilter] = useState("")
+  // Filter dropdown "User" khusus tab Scoring Kevin (diminta user) — ""
+  // = semua, nggak difilter.
+  const [scoringKevinUserFilter, setScoringKevinUserFilter] = useState("")
   const [planPilotReportText, setPlanPilotReportText] = useState<string | null>(null)
   const [adopReportTexts, setAdopReportTexts] = useState<Record<ReportBucket, string> | null>(null)
   const [adopReportTab, setAdopReportTab] = useState<ReportBucket>("not-ready")
@@ -954,7 +971,8 @@ export default function CodaPage() {
   // SEMUA_DOKUMEN_PREVIEW_COLS) — BEDA dari `columns` di atas yang tetap
   // dipakai apa adanya buat search box (biar tetap bisa ketemu dokumen
   // lewat kata di kolom yang nggak ditampilin, mis. Description).
-  const { found: docFoundCols, missing: docMissingColumns } = (activeTab === "semua-dokumen" || activeTab === "scoring-kevin") ? resolveColumns(rows, SEMUA_DOKUMEN_PREVIEW_COLS) : { found: [], missing: [] }
+  const { found: docFoundCols, missing: docMissingColumns } = (activeTab === "semua-dokumen" || activeTab === "year-done-kosong") ? resolveColumns(rows, SEMUA_DOKUMEN_PREVIEW_COLS) : { found: [], missing: [] }
+  const { found: scoringKevinFoundCols, missing: scoringKevinMissingColumns } = activeTab === "scoring-kevin" ? resolveColumns(rows, SCORING_KEVIN_PREVIEW_COLS) : { found: [], missing: [] }
 
   // Khusus tab Plan Pilot: SATU tabel isi semua baris (grouping by
   // User/User Request DIBUANG, lihat catatan di PLAN_PILOT_PREVIEW_COLS),
@@ -1279,19 +1297,54 @@ export default function CodaPage() {
           const needsPic2 = !!getFieldValue(r.values, "Testing PIC 2") && !getFieldValue(r.values, "bobot testing PIC 2")
           return needsPic1 || needsPic2
         })
+        // Dropdown filter "User" (diminta user) — opsinya dari HASIL
+        // funnel (scoringKevinRows), bukan dari `rows` mentah, biar nggak
+        // nawarin User yang nggak relevan sama kategori Scoring Kevin.
+        const scoringKevinUserOptions = Array.from(new Set(scoringKevinRows.map(r => getFieldValue(r.values, "User")).filter(Boolean))).sort()
+        const scoringKevinFilteredRows = scoringKevinUserFilter ? scoringKevinRows.filter(r => getFieldValue(r.values, "User") === scoringKevinUserFilter) : scoringKevinRows
         return (
           <>
             <p style={{ fontSize: 10, color: "var(--text3)" }}>
               {rows.length.toLocaleString("id-ID")} total → BR PIC &quot;Kevin&quot;: {picMatches.length.toLocaleString("id-ID")} → Status Pilot/Release/Ready to Pilot/OK + Note: {picStatusMatches.length.toLocaleString("id-ID")} → Belum dinilai: {scoringKevinRows.length.toLocaleString("id-ID")}
             </p>
-            <StatTileRow total={scoringKevinRows.length} statusValues={scoringKevinRows.map(r => getFieldValue(r.values, "Status Dev"))} />
+            {scoringKevinUserOptions.length > 0 && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <div style={{ flex: "1 1 200px", maxWidth: 240 }}>
+                  <SearchableSelect value={scoringKevinUserFilter} onChange={setScoringKevinUserFilter} options={scoringKevinUserOptions} placeholder="— Semua User —" />
+                </div>
+                {scoringKevinUserFilter && (
+                  <button onClick={() => setScoringKevinUserFilter("")}
+                    style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface2)", color: "var(--text2)", fontSize: 11, fontFamily: "inherit", cursor: "pointer" }}>
+                    Reset User
+                  </button>
+                )}
+              </div>
+            )}
+            <StatTileRow total={scoringKevinFilteredRows.length} statusValues={scoringKevinFilteredRows.map(r => getFieldValue(r.values, "Status Dev"))} />
+            {scoringKevinMissingColumns.length > 0 && (
+              <p style={{ fontSize: 10, color: "#92400E", background: "#FEF3C7", borderRadius: 8, padding: "6px 10px" }}>
+                Kolom nggak ketemu di data: {scoringKevinMissingColumns.join(", ")} — kemungkinan nama aslinya beda di table &quot;Semua Dokumen&quot;.
+              </p>
+            )}
+            <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
+              <DynamicTable rows={scoringKevinFilteredRows} columns={scoringKevinFoundCols} />
+            </div>
+          </>
+        )
+      })() : !error && activeTab === "year-done-kosong" ? (() => {
+        // Diminta user: audit data quality -- semua dokumen (lepas dari
+        // BR PIC/Status) yang "Year Done"-nya masih kosong.
+        const yearDoneKosongRows = rows.filter(r => !getFieldValue(r.values, "Year Done"))
+        return (
+          <>
+            <StatTileRow total={yearDoneKosongRows.length} statusValues={yearDoneKosongRows.map(r => getFieldValue(r.values, "Status Dev"))} />
             {docMissingColumns.length > 0 && (
               <p style={{ fontSize: 10, color: "#92400E", background: "#FEF3C7", borderRadius: 8, padding: "6px 10px" }}>
                 Kolom nggak ketemu di data: {docMissingColumns.join(", ")} — kemungkinan nama aslinya beda di table &quot;Semua Dokumen&quot;.
               </p>
             )}
             <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
-              <DynamicTable rows={scoringKevinRows} columns={docFoundCols} />
+              <DynamicTable rows={yearDoneKosongRows} columns={docFoundCols} />
             </div>
           </>
         )
