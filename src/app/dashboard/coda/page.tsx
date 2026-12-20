@@ -53,10 +53,12 @@ const TABS: TabDef[] = [
   // dst) — pageNameHint "yona" buat disambiguasi, dikonfirmasi user
   // page-nya namanya "Yona Monitoring Doc".
   { key: "semua-dokumen", label: "Semua Dokumen", matcher: n => n.trim().toLowerCase().startsWith("list monitoring"), pageNameHint: "yona" },
-  // Diminta user: dokumen BR PIC Christian Kevin, Status Dev udah
-  // OK+NOTE/PILOT/RELEASE, TAPI Bobot Testing PIC 1 & PIC 2 keduanya
-  // masih kosong -- gampangnya "udah lewat tahap dev tapi scoring Kevin
-  // belum diisi". Data-nya numpang dari table "Semua Dokumen" yang sama
+  // Diminta user: dokumen BR PIC-nya Kevin, Status Dev udah
+  // Pilot/Release/READY TO PILOT/OK + NOTE, TAPI salah satu (atau
+  // keduanya) Bobot Testing PIC 1/PIC 2 masih kosong -- gampangnya "udah
+  // lewat tahap dev tapi scoring Kevin belum diisi" (filternya dikasih
+  // user persis dari formula Coda aslinya, lihat render "scoring-kevin"
+  // di bawah). Data-nya numpang dari table "Semua Dokumen" yang sama
   // (lihat `sourceKey`), bukan sync table baru.
   { key: "scoring-kevin", label: "Scoring Kevin", matcher: () => false, sourceKey: "semua-dokumen" },
 ]
@@ -152,45 +154,30 @@ function buildReportText(batchName: string, rows: CodaRowItem[]): string {
   return lines.join("\n")
 }
 
-// Report WA buat ADOP (diminta user, format "Project {Request}:" + bullet
-// "·" per doc, dikasih ✅ kalau status-nya udah selesai) — beda dari
-// buildReportText() di atas: di-group per "Request" (nama project-nya),
-// bukan per Status Dev, dan tiap BARIS Coda bisa punya BANYAK pasangan
-// Doc. Ref./Status Dev sekaligus (parallel array, sama kayak AdopTable),
-// jadi semua pasangan dari SEMUA baris yang Request-nya sama digabung
-// jadi 1 list. Pakai rows yang UDAH kefilter (sub-tab company + Timeline
-// + Sprint filter yang lagi aktif), biar report-nya sesuai apa yang
-// kelihatan di layar.
-function buildAdopReportText(rows: CodaRowItem[], docRefKey?: string, statusKey?: string): string {
-  const order: string[] = []
-  const groups = new Map<string, string[]>()
-  for (const r of rows) {
-    const project = getFieldValue(r.values, "Request").trim() || "(Tanpa Nama Project)"
-    const docs = docRefKey ? toDocRefArray(r.values?.[docRefKey]) : []
-    const statuses = statusKey ? toStatusArray(r.values?.[statusKey]) : []
-    const n = Math.max(1, docs.length, statuses.length)
-    if (!groups.has(project)) { groups.set(project, []); order.push(project) }
-    for (let i = 0; i < n; i++) {
-      const doc = cellItemText(docs[i])
-      const status = cellItemText(statuses[i])
-      if (!doc && !status) continue
-      const check = status && isDoneStatusText(status) ? " ✅" : ""
-      groups.get(project)!.push(`${doc || "(tanpa dokumen)"} ${status}${check}`.trim())
-    }
-  }
-  const lines: string[] = []
-  order.forEach((project, idx) => {
-    if (idx > 0) lines.push("")
-    lines.push(`Project ${project}:`)
-    for (const item of groups.get(project)!) lines.push(`· ${item}`)
-  })
-  return lines.join("\n")
+// Report ADOP (diminta user) dipecah 3 tab kesiapan, BUKAN per Request
+// atau per nilai Status Dev mentah (kebanyakan tab kalau tiap status beda
+// dipisah sendiri) -- 3 kategori ini ngelompokin status yang mirip-mirip
+// biar user bisa langsung copy "siapa aja yang belum ready" dkk.
+// Urutan cek PENTING: "READY" dicek SEBELUM "PILOT" (biar "READY TO
+// PILOT" nggak kecemplung ke bucket pilot-release).
+type ReportBucket = "not-ready" | "ready-to-pilot" | "pilot-release"
+const REPORT_BUCKETS: { key: ReportBucket; label: string }[] = [
+  { key: "not-ready", label: "Belum Ready" },
+  { key: "ready-to-pilot", label: "Ready to Pilot" },
+  { key: "pilot-release", label: "Pilot & Release" },
+]
+function classifyReportBucket(status: string): ReportBucket {
+  const s = status.trim().toUpperCase()
+  if (s.includes("READY")) return "ready-to-pilot"
+  if (s.includes("PILOT") || s.includes("RELEASE")) return "pilot-release"
+  return "not-ready"
 }
 
 // Sama kayak buildAdopReportText(), tapi grouping-nya per STATUS DEV
-// (bukan per Request/project) -- biar semua dokumen yang statusnya sama,
-// mis. semua yang "OPEN", kekumpul jadi 1 group yang bisa dicopy sekaligus.
-function buildAdopReportByStatusText(rows: CodaRowItem[], docRefKey?: string, statusKey?: string): string {
+// (bukan per Request/project) DAN cuma dokumen yang masuk `bucket` ini --
+// biar semua dokumen yang statusnya mirip, mis. semua yang "OPEN",
+// kekumpul jadi 1 group yang bisa dicopy sekaligus.
+function buildAdopReportByBucketText(rows: CodaRowItem[], docRefKey: string | undefined, statusKey: string | undefined, bucket: ReportBucket): string {
   const order: string[] = []
   const groups = new Map<string, string[]>()
   for (const r of rows) {
@@ -201,11 +188,13 @@ function buildAdopReportByStatusText(rows: CodaRowItem[], docRefKey?: string, st
       const doc = cellItemText(docs[i])
       const status = cellItemText(statuses[i])
       if (!doc && !status) continue
+      if (classifyReportBucket(status) !== bucket) continue
       const label = status || "(Belum Ada Status)"
       if (!groups.has(label)) { groups.set(label, []); order.push(label) }
       groups.get(label)!.push(doc || "(tanpa dokumen)")
     }
   }
+  if (order.length === 0) return "(Nggak ada dokumen di kategori ini)"
   order.sort((a, b) => groups.get(b)!.length - groups.get(a)!.length)
   const lines: string[] = []
   order.forEach((status, idx) => {
@@ -870,9 +859,8 @@ export default function CodaPage() {
   // = semua, nggak difilter.
   const [docBrPicFilter, setDocBrPicFilter] = useState("")
   const [planPilotReportText, setPlanPilotReportText] = useState<string | null>(null)
-  const [adopReportText, setAdopReportText] = useState<string | null>(null)
-  const [adopReportStatusText, setAdopReportStatusText] = useState<string | null>(null)
-  const [adopReportTab, setAdopReportTab] = useState<"request" | "status">("request")
+  const [adopReportTexts, setAdopReportTexts] = useState<Record<ReportBucket, string> | null>(null)
+  const [adopReportTab, setAdopReportTab] = useState<ReportBucket>("not-ready")
   // Popup "Form Release (Excel)" — data di sini SELALU diprefill dari
   // Coda (lihat openReportExcelModal), tapi semuanya EDITABLE sebelum
   // di-generate (diminta user: "saya bisa edit valuenya terus klik
@@ -1219,9 +1207,12 @@ export default function CodaPage() {
                 </select>
               )}
               <button onClick={() => {
-                  setAdopReportText(buildAdopReportText(adopRows, adopDocRefKey, adopStatusDevKey))
-                  setAdopReportStatusText(buildAdopReportByStatusText(adopRows, adopDocRefKey, adopStatusDevKey))
-                  setAdopReportTab("request")
+                  setAdopReportTexts({
+                    "not-ready": buildAdopReportByBucketText(adopRows, adopDocRefKey, adopStatusDevKey, "not-ready"),
+                    "ready-to-pilot": buildAdopReportByBucketText(adopRows, adopDocRefKey, adopStatusDevKey, "ready-to-pilot"),
+                    "pilot-release": buildAdopReportByBucketText(adopRows, adopDocRefKey, adopStatusDevKey, "pilot-release"),
+                  })
+                  setAdopReportTab("not-ready")
                 }}
                 disabled={adopRows.length === 0}
                 style={{ flexShrink: 0, padding: "7px 14px", borderRadius: 8, border: "none", background: adopRows.length > 0 ? "var(--accent)" : "var(--surface2)", cursor: adopRows.length > 0 ? "pointer" : "not-allowed", opacity: adopRows.length > 0 ? 1 : 0.5, fontSize: 11, color: adopRows.length > 0 ? "white" : "var(--text3)", fontFamily: "inherit", fontWeight: 700, whiteSpace: "nowrap" }}>
@@ -1264,18 +1255,23 @@ export default function CodaPage() {
           </div>
         </>
       ) : !error && activeTab === "scoring-kevin" ? (() => {
-        // Diminta user: BR PIC Christian Kevin, Status Dev udah
-        // OK+NOTE/PILOT/RELEASE (exact match, bukan substring — beda dari
-        // statusBucket() yang lebih longgar), TAPI Bobot Testing PIC 1 &
-        // PIC 2 keduanya masih kosong. `rows` di sini = SEMUA baris
-        // "Semua Dokumen" (lihat `dataKey`/`sourceKey`), belum difilter.
-        const targetStatuses = ["OK+NOTE", "PILOT", "RELEASE"]
+        // Filter PERSIS formula asli di Coda (dikasih user, lihat
+        // "Kevin's Task Documents" view): BR PIC CONTAINS "Kevin" (bukan
+        // exact match — satu baris bisa punya beberapa BR PIC), Status
+        // Dev salah satu dari Pilot/Release/READY TO PILOT/OK + NOTE
+        // (PERHATIKAN spasi di "OK + NOTE", BUKAN "OK+NOTE" — ini yang
+        // bikin filter versi awal selalu 0 hasil), DAN salah SATU (OR,
+        // bukan keduanya/AND) dari Bobot Testing PIC 1/PIC 2 masih
+        // kosong. "Year Request"/"Doc. Type" di formula asli nggak
+        // dipakai di sini — itu dropdown filter interaktif punya Achmad
+        // di Coda-nya, bukan aturan bisnis tetap.
+        const targetStatuses = ["PILOT", "RELEASE", "READY TO PILOT", "OK + NOTE"]
         const scoringKevinRows = rows.filter(r => {
-          const pic = getFieldValue(r.values, "BR PIC").trim().toLowerCase()
-          if (pic !== "christian kevin") return false
+          const pic = getFieldValue(r.values, "BR PIC").toLowerCase()
+          if (!pic.includes("kevin")) return false
           const status = getFieldValue(r.values, "Status Dev").trim().toUpperCase()
           if (!targetStatuses.includes(status)) return false
-          return !getFieldValue(r.values, "bobot testing PIC 1") && !getFieldValue(r.values, "bobot testing PIC 2")
+          return !getFieldValue(r.values, "bobot testing PIC 1") || !getFieldValue(r.values, "bobot testing PIC 2")
         })
         return (
           <>
@@ -1309,8 +1305,8 @@ export default function CodaPage() {
         // pencarian) — getFieldValue udah fuzzy-match nama kolom (spasi/
         // kapitalisasi beda tetap kena), jadi nggak perlu resolveColumns.
         const scoringGaps = rows.filter(r => {
-          const pic = getFieldValue(r.values, "BR PIC").trim().toLowerCase()
-          if (pic !== "christian kevin") return false
+          const pic = getFieldValue(r.values, "BR PIC").toLowerCase()
+          if (!pic.includes("kevin")) return false
           return !getFieldValue(r.values, "bobot testing PIC 1") || !getFieldValue(r.values, "bobot testing PIC 2")
         })
 
@@ -1393,16 +1389,16 @@ export default function CodaPage() {
         </div>
       )}
 
-      {adopReportText !== null && (
+      {adopReportTexts !== null && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}
-          onClick={() => { setAdopReportText(null); setAdopReportStatusText(null) }}>
+          onClick={() => setAdopReportTexts(null)}>
           <div onClick={e => e.stopPropagation()} style={{ background: "var(--surface)", borderRadius: 14, width: "100%", maxWidth: 560, maxHeight: "80vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <span style={{ fontSize: 14, fontWeight: 800, color: "var(--text)" }}>📋 Report ADOP ({adopActive.label})</span>
-              <button onClick={() => { setAdopReportText(null); setAdopReportStatusText(null) }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text3)", fontSize: 18 }}>✕</button>
+              <button onClick={() => setAdopReportTexts(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text3)", fontSize: 18 }}>✕</button>
             </div>
             <div style={{ display: "flex", gap: 6, padding: "10px 18px 0" }}>
-              {([["request", "Per Request"], ["status", "Per Status"]] as const).map(([key, label]) => (
+              {REPORT_BUCKETS.map(({ key, label }) => (
                 <button key={key} onClick={() => setAdopReportTab(key)}
                   style={{
                     padding: "6px 12px", borderRadius: "8px 8px 0 0", border: "none", cursor: "pointer",
@@ -1414,10 +1410,10 @@ export default function CodaPage() {
                 </button>
               ))}
             </div>
-            <textarea readOnly value={adopReportTab === "request" ? adopReportText : (adopReportStatusText ?? "")}
+            <textarea readOnly value={adopReportTexts[adopReportTab]}
               style={{ flex: 1, padding: "14px 18px", fontSize: 12, color: "var(--text)", background: "var(--surface)", border: "none", outline: "none", resize: "none", fontFamily: "inherit", lineHeight: 1.6, minHeight: 240 }} />
             <div style={{ padding: "10px 18px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end" }}>
-              <button onClick={() => navigator.clipboard.writeText(adopReportTab === "request" ? adopReportText : (adopReportStatusText ?? ""))}
+              <button onClick={() => navigator.clipboard.writeText(adopReportTexts[adopReportTab])}
                 style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "var(--accent)", color: "white", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                 Copy ke Clipboard
               </button>
