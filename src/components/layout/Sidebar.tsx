@@ -8,7 +8,7 @@ import {
   X, Sparkles, LogOut, Database, ClipboardList, FolderOpen,
   ChevronDown, ChevronRight, ImageIcon, Globe,
   BarChart3, TrendingUp, Users, HardDrive, RefreshCcw,
-    KeyRound, Radio, Pencil, BookOpen, Monitor, HeartHandshake, Activity, Ticket, GitCompare, DollarSign, RefreshCw, ShieldAlert, Bug, FileArchive
+    KeyRound, Radio, Pencil, BookOpen, Monitor, HeartHandshake, Activity, Ticket, GitCompare, DollarSign, RefreshCw, ShieldAlert, Bug, FileArchive, CalendarDays
 } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { featureKeyFromPath } from "@/lib/features"
@@ -45,6 +45,7 @@ const NAV_SUPPORT_PHI = [
   { icon: GitCompare,    label: "Compare MPP",         path: "/dashboard/mpp-compare",    desc: "Ficom Lite vs EDI Salesman Aktif", badge: "MPP", badgeColor: "#0369A1" },
   { icon: Activity,      label: "MPP Health",          path: "/dashboard/mpp-health",     desc: "SFA Hierarchy Monitoring",    badge: "MPP",    badgeColor: "#1E3A5F" },
   { icon: DollarSign,    label: "Omzet PHI",           path: "/dashboard/omzet-phi",      desc: "Pareto ADP: omset vs target per bulan", badge: "Omset", badgeColor: "#16A34A" },
+  { icon: CalendarDays,  label: "KPI Harian Ficom",    path: "/dashboard/ficom-daily",    desc: "STT & KPI Main Ficom vs hari sebelumnya", badge: "Ficom", badgeColor: "#3949AB" },
   { icon: Globe,         label: "Sharing Knowledge",   path: "/dashboard/landing-admin",  desc: "Tutorial, Infografis & Zoom", badge: undefined, badgeColor: undefined },
   { icon: ClipboardList, label: "Backlog PHI",         path: "/dashboard/backlog-phi",    desc: "Concern & request PHI",       badge: "PHI",    badgeColor: "#DC2626" },
   { icon: Bug,           label: "Error Debugger PHI",  path: "/dashboard/phi-error-debugger", desc: "Scan log & toggle SQL debug VM distributor", badge: "Debug", badgeColor: "#DC2626" },
@@ -332,7 +333,7 @@ export default function Sidebar({ isOpen, onClose }: Props) {
               onToggle={() => setSupportPhiOpen(v => !v)}
               accentColor="#DC2626"
             />
-            <NestedContainer open={supportPhiOpen} lineColor="rgba(220,38,38,0.3)" maxHeight="760px">
+            <NestedContainer open={supportPhiOpen} lineColor="rgba(220,38,38,0.3)" maxHeight="820px">
               {/* Sub-group "Data Transfer" — nested 2 level di dalam Support PHI, ditaruh paling atas */}
               <button onClick={() => setDataTransferOpen(v => !v)}
                 style={{

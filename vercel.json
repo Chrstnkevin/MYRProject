@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/ficom-daily-sync", "schedule": "30 15 * * *" }
+  ]
+}

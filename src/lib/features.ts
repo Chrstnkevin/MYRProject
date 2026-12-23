@@ -20,6 +20,7 @@ export const FEATURES: FeatureDef[] = [
   { key: "mpp-compare",          label: "Compare MPP",         group: "Support PHI" },
   { key: "mpp-health",           label: "MPP Health",          group: "Support PHI" },
   { key: "omzet-phi",            label: "Omzet PHI",           group: "Support PHI" },
+  { key: "ficom-daily",          label: "KPI Harian Ficom",    group: "Support PHI" },
   { key: "landing-admin",        label: "Sharing Knowledge",   group: "Support PHI" },
   { key: "backlog-phi",          label: "Backlog PHI",         group: "Support PHI" },
   { key: "phi-error-debugger",   label: "Error Debugger PHI",  group: "Support PHI" },
